@@ -209,3 +209,18 @@ The attendance `employees.department` values are: Workshop, Process, Automation,
 - **Deleting a task with hours on it** is refused by a trigger. Archive it instead.
 - **Screenshot keys** are per project line again (`p-<project>`).
 - **Division:** the sync fills `profiles.division` only when it's empty, so changes made by hand are kept.
+
+## v10 change: Automation standard tasks and the Log Harian export (2026-12-01)
+
+- Every project has the same 8 Electrical & Automation tasks, the work types of the Automation hour-tracker
+  workbook (Setup C38:C45): Panel Arrangement & Wiring Diagram, IO List & Load List, Item List & Automation
+  Configuration, Function Analysis, PLC Programming, HMI Programming, FAT, Test and Commissioning.
+  New projects get them from a trigger (`seed_automation_tasks`). Other Automation tasks are archived;
+  2260301's detailed tree was rolled up into the 8 first (1+2, 3+5, 4+6, 7, 8.1, 8.2; nearest step).
+- Task scope follows the person's division: Automation sees only Automation tasks and must pick at least one
+  on a registered project line; Process sees Process tasks; Workshop sees Manufacturing; no division sees all.
+- Admin "Log Harian" export (`lib/logHarian.ts`): Automation people's project lines, one row per date +
+  project + task + person, columns A–H of the workbook. Project = "code - name", PIC = first name (last initial
+  when two share one). Typed task hours are kept, the rest of the line is shared equally by tasks without hours.
+  Progress / Selesai? only from approved steps on their day. Hours without a work type go to "Belum dipetakan".
+- The TV dashboard's progress cards show only projects with hours this month or some approved progress.

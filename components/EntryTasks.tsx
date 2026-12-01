@@ -9,7 +9,8 @@ import { TaskPicker } from './TaskPicker';
 const fmt = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
 
 // The tasks worked on in one project line: each with optional hours and a proposed progress step.
-// None of it is required; hours given per task must fit in the line's hours.
+// Hours and progress are optional (picking a task can be required, see missingRequiredTask); hours given
+// per task must fit in the line's hours.
 export function EntryTasks({ t, ctx, projectId, lineHours, value, onChange }: {
   t: any; ctx: TaskContext; projectId: string; lineHours: string; value: EntryTaskDraft[];
   onChange: (tasks: EntryTaskDraft[]) => void;
@@ -51,7 +52,7 @@ export function EntryTasks({ t, ctx, projectId, lineHours, value, onChange }: {
           </div>
         );
       })}
-      <TaskPicker t={t} tasks={ctx.tasks} projectId={projectId} preferred={ctx.preferred} recentIds={ctx.recentIds}
+      <TaskPicker t={t} tasks={ctx.tasks} projectId={projectId} preferred={ctx.preferred} recentIds={ctx.recentIds} disciplines={ctx.disciplines}
         exclude={value.map(x => x.task_id)} emptyLabel={value.length ? t.addAnotherTask : t.addTaskToEntry}
         onPick={id => onChange([...value, { task_id: id, hours: '', progress: null }])} />
       {split.length > 0 && (

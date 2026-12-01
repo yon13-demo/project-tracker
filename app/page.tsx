@@ -31,7 +31,8 @@ import { entryKey } from '@/lib/screenshots';
 import { useProjectTasks, type TasksApi } from '@/components/useProjectTasks';
 import { ProgressReviewList } from '@/components/ProgressReviewList';
 import { ProjectTasksPanel } from '@/components/ProjectTasksPanel';
-import { projectProgress, type TaskContext } from '@/lib/tasks';
+import { missingRequiredTask, projectProgress, taskScope, type TaskContext } from '@/lib/tasks';
+import { LOG_HARIAN_HEADERS, LOG_HARIAN_MAX_ROWS, buildLogHarian, type ApprovedStep, type UnmappedReason } from '@/lib/logHarian';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 type Lang = 'id' | 'en';
@@ -95,7 +96,7 @@ const text = {
     switchToEmployee: 'Karyawan', switchToAdmin: 'Admin',
     logWork: 'Catat jam kerja', logWorkSub: 'Proyek & jam per tanggal', myLogs: 'Pencatatan saya',
     step0: 'Belum', step1: 'Mulai', step2: 'Setengah', step3: 'Hampir', step4: 'Selesai', progress: 'Progres', progressApproved: 'Disetujui:', progressDown: 'turun', pendingReview: 'menunggu persetujuan',
-    task: 'Tugas', noTask: 'Tanpa tugas', recentTasks: 'Terakhir dipakai', archived: 'diarsipkan', optional: 'opsional',
+    task: 'Tugas', noTask: 'Tanpa tugas', recentTasks: 'Terakhir dipakai', archived: 'diarsipkan', optional: 'opsional', required: 'wajib', needTask: 'Pilih minimal satu tugas untuk proyek {project}.', exportLogHarian: 'Log Harian', exportLogHarianTitle: 'Export untuk sheet Log Harian (workbook Automation)', logHarianDone: '{n} baris Log Harian diekspor. Salin A2:H dari sheet Log Harian lalu tempel (Paste Values) ke Log Harian A6.', logHarianUnmapped: '{n} baris jam tanpa tipe ada di sheet Belum dipetakan.', logHarianTooMany: 'Ada {n} baris, lebih dari {max} baris yang muat di Log Harian. Pilih periode yang lebih pendek.', logHarianNoDivision: 'Belum ada orang dengan divisi Automation.',
     progressReview: 'Persetujuan progres', pendingCount: 'menunggu', progressReviewNote: 'Progres yang diusulkan engineer saat mencatat jam. Hanya progres yang disetujui yang dihitung.', approveAll: 'Setujui semua', approve: 'Setujui', reject: 'Tolak', rejectReason: 'Alasan menolak (opsional):', reviewApproved: '{n} progres disetujui.', reviewRejected: '{n} progres ditolak.',
     tasksTitle: 'Tugas', tasksNote: 'Daftar tugas per disiplin. Engineer memilih tugas saat mencatat jam dan mengusulkan progresnya; progres yang Anda atur di sini langsung disetujui.', showArchived: 'Tampilkan arsip', noTasksYet: 'belum ada tugas', addDeliverable: 'Deliverable', addTask: 'Tambah tugas', editTask: 'Ubah tugas', wbs: 'No.', taskName: 'Nama', docType: 'Dokumen', weight: 'Bobot', weightEqual: 'sama rata', moveUp: 'Naik', moveDown: 'Turun', archive: 'Arsipkan', restore: 'Pulihkan', deleteTaskConfirm: 'Hapus {name}?',
     tasksWorked: 'Tugas yang dikerjakan', addTaskToEntry: '+ Pilih tugas…', addAnotherTask: '+ Tambah tugas lain…', removeTask: 'Hapus tugas', taskHours: 'Jam tugas',
@@ -173,7 +174,7 @@ const text = {
     support: 'Support',
     logWork: 'Log work hours', logWorkSub: 'Projects & hours per date', myLogs: 'My entries',
     step0: 'Not started', step1: 'Started', step2: 'Mid progress', step3: 'Near completion', step4: 'Completed', progress: 'Progress', progressApproved: 'Approved:', progressDown: 'down', pendingReview: 'waiting for approval',
-    task: 'Task', noTask: 'No task', recentTasks: 'Recently used', archived: 'archived', optional: 'optional',
+    task: 'Task', noTask: 'No task', recentTasks: 'Recently used', archived: 'archived', optional: 'optional', required: 'required', needTask: 'Pick at least one task for project {project}.', exportLogHarian: 'Log Harian', exportLogHarianTitle: 'Export for the Log Harian sheet (Automation workbook)', logHarianDone: '{n} Log Harian rows exported. Copy A2:H from the Log Harian sheet and paste (Paste Values) into Log Harian A6.', logHarianUnmapped: '{n} rows of hours without a work type are in the Belum dipetakan sheet.', logHarianTooMany: '{n} rows, more than the {max} rows Log Harian holds. Pick a shorter period.', logHarianNoDivision: 'Nobody has the Automation division yet.',
     progressReview: 'Progress approval', pendingCount: 'pending', progressReviewNote: 'Progress engineers proposed while logging hours. Only approved progress counts.', approveAll: 'Approve all', approve: 'Approve', reject: 'Reject', rejectReason: 'Reason for rejecting (optional):', reviewApproved: '{n} progress approved.', reviewRejected: '{n} progress rejected.',
     tasksTitle: 'Tasks', tasksNote: 'Task list per discipline. Engineers pick a task when logging hours and propose its progress; progress you set here is approved right away.', showArchived: 'Show archived', noTasksYet: 'no tasks yet', addDeliverable: 'Deliverable', addTask: 'Add task', editTask: 'Edit task', wbs: 'No.', taskName: 'Name', docType: 'Document', weight: 'Weight', weightEqual: 'equal', moveUp: 'Move up', moveDown: 'Move down', archive: 'Archive', restore: 'Restore', deleteTaskConfirm: 'Delete {name}?',
     tasksWorked: 'Tasks worked on', addTaskToEntry: '+ Pick a task…', addAnotherTask: '+ Add another task…', removeTask: 'Remove task', taskHours: 'Task hours',
@@ -380,15 +381,26 @@ export default function Home() {
     const devAccess = Boolean((own as any).dev_access) || isDeveloperEmail(identityEmail);
     setProfile({ ...(own as Profile), full_name: profileName, role: effectiveRole, email: identityEmail, dev_access: devAccess });
 
+    // The API returns at most 1000 rows per request: read every page.
+    const allPages = async (columns: string) => {
+      const pageSize = 1000;
+      const data: unknown[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const page = await supabase.from('work_logs').select(columns).order('log_date', { ascending: false }).order('id').range(from, from + pageSize - 1);
+        if (page.error) return { data: null, error: page.error };
+        data.push(...(page.data ?? []));
+        if ((page.data ?? []).length < pageSize) return { data, error: null };
+      }
+    };
     const loadLogs = async () => {
       // These columns exist only after supabase/schema-v4-worklog-entries.sql has been run.
       // work_logs.tasks exists only after schema-v8-entry-tasks.sql.
-      const withTasks = await supabase.from('work_logs').select(LOG_COLUMNS_TASKS).order('log_date', { ascending: false });
+      const withTasks = await allPages(LOG_COLUMNS_TASKS);
       if (!withTasks.error) { setHasV4Schema(true); return withTasks; }
-      const withManual = await supabase.from('work_logs').select(LOG_COLUMNS_V4).order('log_date', { ascending: false });
+      const withManual = await allPages(LOG_COLUMNS_V4);
       setHasV4Schema(!withManual.error);
       if (!withManual.error) return withManual;
-      return supabase.from('work_logs').select(LOG_COLUMNS).order('log_date', { ascending: false });
+      return allPages(LOG_COLUMNS);
     };
     const [{ data: allProjects }, { data: logs }, { data: allUsers }] = await Promise.all([
       supabase.from('projects').select('id,project_code,name,company,description,is_active,inactive_from').order('created_at', { ascending: false }),
@@ -660,6 +672,55 @@ export default function Home() {
     URL.revokeObjectURL(url);
   }
 
+  // The Automation workbook's "Log Harian" sheet: rows to paste at A6, plus the hours that have no work type.
+  async function exportLogHarian(period: string, fromDate: string, toDate: string) {
+    const monthEnd = (m: string) => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10); };
+    const from = [period !== 'all' ? `${period}-01` : '', fromDate].filter(Boolean).sort().pop() || undefined;
+    const to = [period !== 'all' ? monthEnd(period) : '', toDate].filter(Boolean).sort()[0] || undefined;
+    showStatus(lang === 'id' ? 'Menyiapkan Log Harian…' : 'Preparing Log Harian…');
+    const [people, steps] = await Promise.all([
+      supabase.from('profiles').select('id,full_name,division'),
+      supabase.from('task_progress_updates').select('task_id,user_id,log_date,to_progress').eq('status', 'approved'),
+    ]);
+    if (people.error) { showAlert(people.error.message); return; }
+    if (steps.error) { showAlert(steps.error.message); return; }
+    const { rows, unmapped } = buildLogHarian({
+      logs: workLogs, tasks: tasksApi.tasks, projects, people: people.data ?? [],
+      approved: (steps.data ?? []).map((a: any) => ({ ...a, to_progress: Number(a.to_progress) || 0 })) as ApprovedStep[], from, to,
+    });
+    if (!(people.data ?? []).some((p: any) => (p.division || '').trim().toLowerCase() === 'automation')) { showAlert(t.logHarianNoDivision); return; }
+    if (rows.length > LOG_HARIAN_MAX_ROWS) { showAlert(t.logHarianTooMany.replace('{n}', String(rows.length)).replace('{max}', String(LOG_HARIAN_MAX_ROWS))); return; }
+
+    const { default: ExcelJS } = await import('exceljs');
+    const workbook = new ExcelJS.Workbook();
+    const day = (d: string) => new Date(`${d}T00:00:00Z`);
+    const log = workbook.addWorksheet('Log Harian');
+    log.columns = LOG_HARIAN_HEADERS.map((header, i) => ({ header, width: [12, 40, 36, 14, 14, 12, 13, 40][i] }));
+    log.getRow(1).font = { bold: true };
+    for (const r of rows) log.addRow([day(r.date), r.project, r.type, r.pic, r.hours, r.progress, r.done ? 'Ya' : null, r.note || null]);
+    log.getColumn(1).numFmt = 'd-mmm-yy';
+    log.getColumn(5).numFmt = '0.0#';
+    log.getColumn(6).numFmt = '0%';
+
+    const reasonLabel: Record<UnmappedReason, string> = lang === 'id'
+      ? { no_task: 'Tanpa tugas', unsplit: 'Sisa jam tanpa tugas', manual_project: 'Proyek manual (belum terdaftar)', other_discipline: 'Tugas bukan Automation' }
+      : { no_task: 'No task', unsplit: 'Hours not split to a task', manual_project: 'Manual project (not registered)', other_discipline: 'Not an Automation task' };
+    const rest = workbook.addWorksheet('Belum dipetakan');
+    rest.columns = [['Tanggal', 12], ['Project', 40], ['PIC', 14], ['Jam', 8], [lang === 'id' ? 'Alasan' : 'Reason', 30], ['Catatan', 40]].map(([header, width]) => ({ header: String(header), width: Number(width) }));
+    rest.getRow(1).font = { bold: true };
+    for (const u of unmapped) rest.addRow([day(u.date), u.project, u.pic, u.hours, reasonLabel[u.reason], u.note || null]);
+    rest.getColumn(1).numFmt = 'd-mmm-yy';
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `log-harian-${from || 'awal'}-${to || 'akhir'}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showAlert([t.logHarianDone.replace('{n}', String(rows.length)), unmapped.length ? t.logHarianUnmapped.replace('{n}', String(unmapped.length)) : ''].filter(Boolean).join('\n\n'));
+  }
+
   const visibleProjects = useMemo(() => {
     return projects.filter(p => p.is_active);
   }, [projects]);
@@ -716,7 +777,7 @@ export default function Home() {
           <AdminView
           t={t} lang={lang} projects={projects} users={users} workLogs={workLogs}
           query={query} setQuery={setQuery} sortBy={sortBy} setSortBy={setSortBy}
-          onExport={exportExcel} onCreate={() => setCreateOpen(true)}
+          onExport={exportExcel} onExportLogHarian={exportLogHarian} onCreate={() => setCreateOpen(true)}
           onEdit={setEditProject} onDelete={deleteProjectFn} onToggleActive={toggleProjectActive} onMergeManual={mergeManualProject}
           onAddUser={() => setUserOpen('new')} onEditUser={setUserOpen} onDeleteUser={deleteUser}
           onUpdateRole={updateUserRole}
@@ -1018,7 +1079,7 @@ function UserView({ t, lang, profile, projects, workLogs, logsLoaded, hasV4Schem
   const taskCtx = useMemo<TaskContext | undefined>(() => {
     if (!tasksApi.enabled) return undefined;
     const recentIds = [...new Set([...workLogs].sort((a, b) => b.log_date.localeCompare(a.log_date)).flatMap(w => (w.tasks ?? []).map(x => x.task_id)))].slice(0, 5);
-    return { tasks: tasksApi.tasks, preferred: tasksApi.preferred, recentIds };
+    return { tasks: tasksApi.tasks, preferred: tasksApi.preferred, recentIds, ...taskScope(tasksApi.preferred) };
   }, [tasksApi.enabled, tasksApi.tasks, tasksApi.preferred, workLogs]);
   const [selectedDate, setSelectedDate] = useState(todayStr());
   const [saving, setSaving] = useState(false);
@@ -1104,7 +1165,7 @@ function UserView({ t, lang, profile, projects, workLogs, logsLoaded, hasV4Schem
     return new Date(`${prevDay}T00:00:00`).toLocaleDateString(lang === 'id' ? 'id-ID' : 'en-US', { weekday: 'long' });
   })();
 
-  const entriesValid = dateEntries.every(e => isDraftReady(e));
+  const entriesValid = dateEntries.every(e => isDraftReady(e) && !missingRequiredTask(taskCtx, e));
   const canSubmit = !saving && Boolean(selectedDate) && (isLeaveMode || entriesValid);
 
   async function handleMarkLeave() {
@@ -1120,6 +1181,7 @@ function UserView({ t, lang, profile, projects, workLogs, logsLoaded, hasV4Schem
     if (isLeaveMode) return handleMarkLeave();
     for (const e of dateEntries) {
       if (!isDraftReady(e, { requireHours: false })) { showAlert(e.category === 'other' ? t.needDescOther : lang === 'id' ? 'Pilih proyek terlebih dahulu.' : 'Please select a project.'); return; }
+      if (missingRequiredTask(taskCtx, e)) { showAlert(t.needTask.replace('{project}', projects.find(p => p.id === e.project_id)?.name ?? '')); return; }
       if (taskHoursIssue(e)) { showAlert(taskHoursIssue(e) === 'over' ? t.taskHoursOverAlert : t.taskHoursInvalid); return; }
       if (!isDraftReady(e)) { showAlert(lang === 'id' ? 'Masukkan jam kerja yang valid.' : 'Enter valid work hours.'); return; }
     }
@@ -1335,7 +1397,7 @@ function UserView({ t, lang, profile, projects, workLogs, logsLoaded, hasV4Schem
 
 function AdminView({
   t, lang, projects, users, workLogs, query, setQuery, sortBy, setSortBy,
-  onExport, onCreate, onEdit, onDelete, onToggleActive, onMergeManual,
+  onExport, onExportLogHarian, onCreate, onEdit, onDelete, onToggleActive, onMergeManual,
   onAddUser, onEditUser, onDeleteUser, onUpdateRole,
   showCheckHours, setShowCheckHours, checkHoursDetail, setCheckHoursDetail,
   showAdminLogs, setShowAdminLogs, showAdminSettings, setShowAdminSettings,
@@ -1414,6 +1476,11 @@ function AdminView({
             <button className="btn-secondary" onClick={() => onExport(exportPeriod, fromDate, toDate)}>
               <Download size={15} />{t.export}
             </button>
+            {tasks.enabled && (
+              <button className="btn-secondary" title={t.exportLogHarianTitle} onClick={() => onExportLogHarian(exportPeriod, fromDate, toDate)}>
+                <Download size={15} />{t.exportLogHarian}
+              </button>
+            )}
           </div>
         </div>
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  divisionToDiscipline, isLeafTask, nearestStep, projectProgress, proposalDiff, rollupProgress, taskOptions,
+  divisionToDiscipline, isLeafTask, missingRequiredTask, nearestStep, pickableTasks, projectProgress, proposalDiff, rollupProgress, taskOptions, taskScope,
   type ProgressProposal, type ProjectTask,
 } from './tasks';
 
@@ -133,5 +133,32 @@ describe('proposalDiff', () => {
   });
   it('ignores entries without a task', () => {
     expect(proposalDiff([{ task_id: null, progress: 0.5, description: '' }], [], approved)).toEqual({ upsert: [], remove: [] });
+  });
+});
+
+describe('task scope by division', () => {
+  const tasks = [
+    task('plc', { name: 'PLC Programming' }),
+    task('old', { name: 'Old detailed', archived_at: 'x' }),
+    task('pid', { discipline: 'process', name: 'P&ID' }),
+    task('q', { project_id: 'Q', discipline: 'process' }),
+  ];
+  const ctx = (division: string | null) => ({ tasks, preferred: divisionToDiscipline(division), recentIds: [], ...taskScope(divisionToDiscipline(division)) });
+  it('Automation sees Automation tasks and must pick one; Process sees Process; no division sees all', () => {
+    expect(pickableTasks(ctx('Automation'), 'P').map(t => t.id)).toEqual(['plc']);
+    expect(pickableTasks(ctx('Process'), 'P').map(t => t.id)).toEqual(['pid']);
+    expect(pickableTasks(ctx(null), 'P').map(t => t.id)).toEqual(['plc', 'pid']);
+    expect([ctx('Automation'), ctx('Process'), ctx(null)].map(c => c.requireTask)).toEqual([true, false, false]);
+    expect(taskOptions(tasks, 'P', { recentIds: [], disciplines: ['process'] }).groups.map(g => g.discipline)).toEqual(['process']);
+  });
+  it('a required task is missing only on a registered project line with tasks to pick', () => {
+    const line = (patch: object) => ({ category: 'project', project_id: 'P', tasks: [] as unknown[], ...patch });
+    expect(missingRequiredTask(ctx('Automation'), line({}))).toBe(true);
+    expect(missingRequiredTask(ctx('Automation'), line({ tasks: [{ task_id: 'plc' }] }))).toBe(false);
+    expect(missingRequiredTask(ctx('Automation'), line({ project_id: '' }))).toBe(false); // manual project
+    expect(missingRequiredTask(ctx('Automation'), line({ category: 'training', project_id: '' }))).toBe(false);
+    expect(missingRequiredTask(ctx('Automation'), line({ project_id: 'Q' }))).toBe(false); // no Automation tasks there
+    expect(missingRequiredTask(ctx('Process'), line({}))).toBe(false);
+    expect(missingRequiredTask(undefined, line({}))).toBe(false);
   });
 });
