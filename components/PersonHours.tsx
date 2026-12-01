@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { colorSlots, composition, monthRange, monthTotals, personMonths, roundPercents, type ProjectHours } from '@/lib/hoursStats';
+import { DAY_HOURS, colorSlots, composition, isHighLoad, monthRange, monthTotals, personLoad, personMonths, roundPercents, type ProjectHours } from '@/lib/hoursStats';
 import type { WorkLog } from '@/lib/worklog';
 
 const WINDOW = 6;
@@ -98,6 +98,22 @@ export function PersonHours({ t, lang, logs, userId, name, month, onMonth, onOpe
           <div className="records-empty">{t.noHoursThisMonth}</div>
         )}
       </div>
+
+      {total > 0 && selected && (() => {
+        // The workbook's Monitoring PIC: days worked, days over a working day, days split over activities.
+        const load = personLoad(logs, userId, selected.month);
+        const high = isHighLoad(logs, userId, selected.month);
+        return (
+          <div className="pload">
+            <span><strong>{load.workDays}</strong> {t.workDays}</span>
+            <span className={load.overloadDays ? 'pload-warn' : ''} title={t.overloadDaysTitle.replace('{h}', String(DAY_HOURS))}>
+              {load.overloadDays > 0 && <span aria-hidden>! </span>}<strong>{load.overloadDays}</strong> {t.overloadDays.replace('{h}', String(DAY_HOURS))}
+            </span>
+            <span title={t.multiDaysTitle.replace('{h}', String(DAY_HOURS))}><strong>{load.multiDays}</strong> {t.multiDays}</span>
+            {high && <span className="pload-warn" title={t.highLoadTitle}><span aria-hidden>▲ </span>{t.highLoad}</span>}
+          </div>
+        );
+      })()}
 
       {total > 0 && (
         <>

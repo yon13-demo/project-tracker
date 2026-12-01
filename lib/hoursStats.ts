@@ -1,4 +1,6 @@
 import { CATEGORY_LABEL, isManualProject, logProjectCode, logProjectName, type WorkCategory, type WorkLog } from './worklog';
+import { flattenTree, isLeafTask, type ProjectTask } from './tasks';
+import { splitTaskHours } from './logHarian';
 
 // Hours insights for the admin "Total jam kerja" panel. Leave days never count.
 
@@ -159,4 +161,84 @@ export function personMonths(logs: WorkLog[], userId: string, months: string[]):
     const top = projectHoursForMonth(mine, month).sort((a, b) => b.hours - a.hours);
     return { month, total: top.reduce((s, p) => s + p.hours, 0), top };
   });
+}
+
+// ─── Workload and work types (the Automation workbook's Monitoring PIC and Project sheets) ─────────────
+export const DAY_HOURS = 8; // a working day; more logged in one day = overload ("bentrok")
+
+export type PersonLoad = { hours: number; workDays: number; overloadDays: number; multiDays: number; manDays: number };
+
+// One person's days in a month (or all time): days with hours, days over DAY_HOURS, and days within
+// DAY_HOURS spent on more than one activity (project / quotation / training / other).
+export function personLoad(logs: WorkLog[], userId: string, month: string | null): PersonLoad {
+  const days = new Map<string, { hours: number; keys: Set<string> }>();
+  for (const l of work(logs)) {
+    if (l.user_id !== userId || (month && !l.log_date.startsWith(month))) continue;
+    const d = days.get(l.log_date) ?? { hours: 0, keys: new Set<string>() };
+    d.hours += l.hours || 0; d.keys.add(projectKeyOf(l));
+    days.set(l.log_date, d);
+  }
+  const list = [...days.values()];
+  const hours = list.reduce((s, d) => s + d.hours, 0);
+  return {
+    hours, workDays: list.length, manDays: hours / DAY_HOURS,
+    overloadDays: list.filter(d => d.hours > DAY_HOURS + 1e-9).length,
+    multiDays: list.filter(d => d.hours <= DAY_HOURS + 1e-9 && d.keys.size > 1).length,
+  };
+}
+
+// "Beban tinggi": more than `factor` × the average hours of everyone with hours that month.
+export function isHighLoad(logs: WorkLog[], userId: string, month: string, factor = 1.25): boolean {
+  const people = peopleInMonth(logs, month);
+  if (people.length < 2) return false;
+  const avg = people.reduce((s, p) => s + p.hours, 0) / people.length;
+  return (people.find(p => p.userId === userId)?.hours ?? 0) > factor * avg;
+}
+
+export type TaskStatus = 'not_started' | 'running' | 'done';
+export type TaskRow = {
+  task: ProjectTask; hours: number; manDays: number; people: PersonShare[];
+  first: string | null; last: string | null; progress: number; status: TaskStatus;
+};
+
+// One registered project's tasks: hours per task (typed task hours kept, the rest of a line shared equally
+// by its tasks without hours), who worked on it, first and last day, approved progress and status.
+// Listed: the standard Automation tasks always, other tasks once they have hours. Hours of lines without a
+// task (or not split to one) are returned as `unassigned`. `month` = null for all time; status is all-time.
+export function taskBreakdown(logs: WorkLog[], projectId: string, tasks: ProjectTask[], month: string | null): { rows: TaskRow[]; unassigned: number } {
+  const own = tasks.filter(t => t.project_id === projectId);
+  const acc = new Map<string, { hours: number; people: Map<string, PersonShare>; first: string | null; last: string | null; ever: number }>();
+  const get = (id: string) => acc.get(id) ?? acc.set(id, { hours: 0, people: new Map(), first: null, last: null, ever: 0 }).get(id)!;
+  let unassigned = 0;
+  for (const l of work(logs)) {
+    if (l.project_id !== projectId || (l.category || 'project') !== 'project') continue;
+    const inScope = !month || l.log_date.startsWith(month);
+    const lineTasks = (l.tasks ?? []).filter(x => own.some(t => t.id === x.task_id));
+    if (!lineTasks.length) { if (inScope) unassigned += l.hours || 0; continue; }
+    const { split, leftover } = splitTaskHours(l.hours || 0, lineTasks);
+    if (inScope) unassigned += leftover;
+    for (const s of split) {
+      const a = get(s.task_id);
+      a.ever += s.hours;
+      if (!inScope) continue;
+      a.hours += s.hours;
+      const p = a.people.get(l.user_id) ?? { userId: l.user_id, name: l.profiles?.full_name || '—', hours: 0 };
+      p.hours += s.hours; a.people.set(l.user_id, p);
+      if (!a.first || l.log_date < a.first) a.first = l.log_date;
+      if (!a.last || l.log_date > a.last) a.last = l.log_date;
+    }
+  }
+  const rows = flattenTree(own, { includeArchived: true })
+    .map(r => r.task)
+    .filter(t => acc.get(t.id)?.hours || (!t.archived_at && !t.parent_id && t.discipline === 'electrical_automation' && isLeafTask(own, t.id)))
+    .map(t => {
+      const a = acc.get(t.id);
+      const status: TaskStatus = t.progress >= 1 ? 'done' : (a?.ever || t.progress > 0) ? 'running' : 'not_started';
+      return {
+        task: t, hours: a?.hours ?? 0, manDays: (a?.hours ?? 0) / DAY_HOURS,
+        people: [...(a?.people.values() ?? [])].sort((x, y) => y.hours - x.hours || x.name.localeCompare(y.name)),
+        first: a?.first ?? null, last: a?.last ?? null, progress: t.progress, status,
+      };
+    });
+  return { rows, unassigned: Math.round(unassigned * 100) / 100 };
 }
