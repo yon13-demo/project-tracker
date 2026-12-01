@@ -5,11 +5,11 @@ import { DISCIPLINE_LABEL, taskOptions, type Discipline, type ProjectTask } from
 // Picks a task of a project. A native select: one tap on a phone, type-to-search on desktop,
 // grouped by discipline (the person's own first) with recently used tasks on top.
 // Used as an "add a task" control: it always shows `emptyLabel` and calls onPick with the chosen id.
-export function TaskPicker({ t, tasks, projectId, preferred, recentIds, exclude, emptyLabel, onPick }: {
-  t: any; tasks: ProjectTask[]; projectId: string; preferred: Discipline | null; recentIds: string[];
+export function TaskPicker({ t, tasks, projectId, preferred, recentIds, disciplines, exclude, emptyLabel, onPick }: {
+  t: any; tasks: ProjectTask[]; projectId: string; preferred: Discipline | null; recentIds: string[]; disciplines?: Discipline[] | null;
   exclude: string[]; emptyLabel: string; onPick: (taskId: string) => void;
 }) {
-  const { recent, groups } = taskOptions(tasks, projectId, { preferred, recentIds });
+  const { recent, groups } = taskOptions(tasks, projectId, { preferred, recentIds, disciplines });
   const skip = new Set(exclude);
   const recentLeft = recent.filter(o => !skip.has(o.task.id));
   const groupsLeft = groups.map(g => ({ ...g, options: g.options.filter(o => !skip.has(o.task.id)) })).filter(g => g.options.length);

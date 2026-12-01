@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { Clock } from 'lucide-react';
 import { CATEGORY_LABEL, WORK_CATEGORIES, type EntryDraft, type Project, type RecentProject, type WorkCategory } from '@/lib/worklog';
-import type { TaskContext } from '@/lib/tasks';
+import { missingRequiredTask, pickableTasks, type TaskContext } from '@/lib/tasks';
 import { ProjectCombobox } from './ProjectCombobox';
 import { EntryTasks } from './EntryTasks';
 import { imagesFrom } from './ScreenshotStrip';
@@ -29,7 +29,8 @@ export function EntryFields({ t, entry, projects, recent, hasV4Schema, showHours
     change(moved ? { ...patch, tasks: [] } : patch);
   };
   const showTasks = Boolean(taskCtx && entry.category === 'project' && entry.project_id
-    && (entry.tasks.length > 0 || taskCtx.tasks.some(x => x.project_id === entry.project_id && !x.archived_at)));
+    && (entry.tasks.length > 0 || pickableTasks(taskCtx, entry.project_id).length > 0));
+  const taskMissing = missingRequiredTask(taskCtx, entry);
   return (
     <div className="entry-row-fields" onPaste={onPasteFiles ? e => {
       const files = imagesFrom(e.clipboardData.files);
@@ -52,7 +53,9 @@ export function EntryFields({ t, entry, projects, recent, hasV4Schema, showHours
       )}
       {showTasks && taskCtx && (
         <div className="entry-field">
-          <label>{t.tasksWorked} <span className="label-optional">({t.optional})</span></label>
+          <label>{t.tasksWorked} {taskCtx.requireTask
+            ? <span className={`label-required${taskMissing ? ' missing' : ''}`}>({t.required})</span>
+            : <span className="label-optional">({t.optional})</span>}</label>
           <EntryTasks t={t} ctx={taskCtx} projectId={entry.project_id} lineHours={entry.hours} value={entry.tasks}
             onChange={tasks => change({ tasks })} />
         </div>

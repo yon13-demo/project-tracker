@@ -23,8 +23,25 @@ export type ProgressProposal = {
   reviewed_at: string | null; review_note: string | null; created_at: string;
 };
 
-// What an entry form needs to offer tasks: all tasks, the person's preferred discipline, their recent tasks.
-export type TaskContext = { tasks: ProjectTask[]; preferred: Discipline | null; recentIds: string[] };
+// What an entry form needs to offer tasks: all tasks, the person's preferred discipline, their recent tasks,
+// which disciplines they may pick from (null = all) and whether a registered project line needs a task.
+export type TaskContext = { tasks: ProjectTask[]; preferred: Discipline | null; recentIds: string[]; disciplines?: Discipline[] | null; requireTask?: boolean };
+
+// A person's task scope from their division: Automation sees and must pick Automation tasks, Process sees
+// Process tasks, Workshop sees Manufacturing; no division (e.g. admins) sees everything, nothing required.
+export function taskScope(preferred: Discipline | null): { disciplines: Discipline[] | null; requireTask: boolean } {
+  return { disciplines: preferred ? [preferred] : null, requireTask: preferred === 'electrical_automation' };
+}
+
+// Live tasks of a project the person may pick.
+export function pickableTasks(ctx: TaskContext, projectId: string): ProjectTask[] {
+  return ctx.tasks.filter(t => t.project_id === projectId && live(t) && (!ctx.disciplines || ctx.disciplines.includes(t.discipline)));
+}
+
+// A registered project line that must name at least one task but names none.
+export function missingRequiredTask(ctx: TaskContext | undefined, d: { category: string; project_id: string; tasks: unknown[] }): boolean {
+  return Boolean(ctx?.requireTask && d.category === 'project' && d.project_id && !d.tasks.length && pickableTasks(ctx, d.project_id).length);
+}
 
 export const TASK_COLUMNS = 'id,project_id,parent_id,discipline,wbs,name,doc_type,weight,sort_order,progress,archived_at';
 export const PROPOSAL_COLUMNS = 'id,task_id,user_id,log_date,from_progress,to_progress,note,status,reviewed_at,review_note,created_at';
@@ -118,8 +135,8 @@ const label = (t: ProjectTask) => (t.wbs ? `${t.wbs} ${t.name}` : t.name);
 
 // The task picker: leaf tasks of one project, recently used first, then by discipline (the person's own
 // first) in tree order. Archived tasks are left out unless `includeId` (the entry's current task) is one.
-export function taskOptions(tasks: ProjectTask[], projectId: string, opts: { preferred?: Discipline | null; recentIds: string[]; includeId?: string }): { recent: TaskOption[]; groups: { discipline: Discipline; options: TaskOption[] }[] } {
-  const own = tasks.filter(t => t.project_id === projectId);
+export function taskOptions(tasks: ProjectTask[], projectId: string, opts: { preferred?: Discipline | null; recentIds: string[]; includeId?: string; disciplines?: Discipline[] | null }): { recent: TaskOption[]; groups: { discipline: Discipline; options: TaskOption[] }[] } {
+  const own = tasks.filter(t => t.project_id === projectId && (!opts.disciplines || opts.disciplines.includes(t.discipline)));
   const rows = flattenTree(own, { includeArchived: true })
     .filter(r => (!r.task.archived_at || r.task.id === opts.includeId) && !r.ancestors.some(a => a.archived_at))
     .filter(r => !own.some(t => t.parent_id === r.task.id && live(t)));
@@ -133,7 +150,7 @@ export function taskOptions(tasks: ProjectTask[], projectId: string, opts: { pre
   return { recent, groups };
 }
 
-// Attendance department → the discipline listed first in the task picker (sorting only).
+// Attendance department → the person's discipline (picker order and task scope, see taskScope).
 export function divisionToDiscipline(division: string | null | undefined): Discipline | null {
   const d = (division || '').trim().toLowerCase();
   return d === 'automation' ? 'electrical_automation' : d === 'process' ? 'process' : d === 'workshop' ? 'manufacturing' : null;
