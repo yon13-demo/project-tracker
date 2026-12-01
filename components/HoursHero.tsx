@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, MonitorPlay } from 'lucide-react';
 import { monthTotals } from '@/lib/hoursStats';
 import type { WorkLog } from '@/lib/worklog';
+import type { ProjectTask } from '@/lib/tasks';
 import { HoursInsights } from './HoursInsights';
 
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
@@ -12,8 +13,8 @@ const monthLabel = (month: string, lang: 'id' | 'en') =>
 
 // Admin headline: total work hours with a monthly preview; projects and people as secondary figures.
 // "Lihat rincian" expands the full charts in place.
-export function HoursHero({ t, lang, logs, totalHours, projectCount, peopleCount }: {
-  t: any; lang: 'id' | 'en'; logs: WorkLog[]; totalHours: number; projectCount: number; peopleCount: number;
+export function HoursHero({ t, lang, logs, totalHours, projectCount, peopleCount, tasks }: {
+  t: any; lang: 'id' | 'en'; logs: WorkLog[]; totalHours: number; projectCount: number; peopleCount: number; tasks?: ProjectTask[];
 }) {
   const [open, setOpen] = useState(false);
   const months = useMemo(() => monthTotals(logs).slice(-6), [logs]);
@@ -50,7 +51,7 @@ export function HoursHero({ t, lang, logs, totalHours, projectCount, peopleCount
         </button>
         <a className="hero-dash-link" href="/dashboard" target="_blank" rel="noopener">{t.openDashboard}<MonitorPlay size={15} aria-hidden /></a>
       </div>
-      {open && <div className="hero-details"><HoursInsights t={t} lang={lang} logs={logs} /></div>}
+      {open && <div className="hero-details"><HoursInsights t={t} lang={lang} logs={logs} tasks={tasks} /></div>}
     </section>
   );
 }

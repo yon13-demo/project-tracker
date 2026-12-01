@@ -4,8 +4,10 @@ import { useMemo, useState } from 'react';
 import { matchesQuery } from '@/lib/adminLists';
 import { MonthColumns } from './MonthColumns';
 import { PersonHours, monthLabel } from './PersonHours';
-import { peopleInMonth, splitByPerson, topProjectsByMonth, monthTotals, personHoursForProject, projectHoursForMonth, projectOptions, personOptions, type ProjectHours } from '@/lib/hoursStats';
+import { DAY_HOURS, peopleInMonth, splitByPerson, taskBreakdown, topProjectsByMonth, monthTotals, personHoursForProject, projectHoursForMonth, projectOptions, personOptions, type ProjectHours } from '@/lib/hoursStats';
 import type { WorkLog } from '@/lib/worklog';
+import type { ProjectTask } from '@/lib/tasks';
+import { ProjectTaskHours } from './ProjectTaskHours';
 
 const TOP = 12;
 const PEOPLE_COLOURS = 7;
@@ -45,7 +47,8 @@ function Bar({ label, sub, value, ratio, muted, tape, segments, title, onClick }
 }
 
 // Admin panel under "Total jam kerja": hours per project for a month, and who worked on a project.
-export function HoursInsights({ t, lang, logs }: { t: any; lang: 'id' | 'en'; logs: WorkLog[] }) {
+// `tasks` (schema v7+): adds the per-work-type table to "Per proyek".
+export function HoursInsights({ t, lang, logs, tasks }: { t: any; lang: 'id' | 'en'; logs: WorkLog[]; tasks?: ProjectTask[] }) {
   const months = useMemo(() => monthTotals(logs), [logs]);
   const [tab, setTab] = useState<'month' | 'project' | 'person'>('month');
   const [month, setMonth] = useState(() => months[months.length - 1]?.month ?? new Date().toISOString().slice(0, 7));
@@ -90,6 +93,7 @@ ${rest.map(p => `${p.name} ${fmt(p.hours)} ${t.hoursUnit}`).join(', ')}` });
   const people = useMemo(() => personHoursForProject(logs, selectedKey, scope === 'month' ? month : null), [logs, selectedKey, scope, month]);
   const peopleTotal = people.reduce((s, p) => s + p.hours, 0);
   const maxPerson = Math.max(...people.map(p => p.hours), 1);
+  const taskView = useMemo(() => (tasks && selectedKey.startsWith('p:') ? taskBreakdown(logs, selectedKey.slice(2), tasks, scope === 'month' ? month : null) : null), [logs, tasks, selectedKey, scope, month]);
 
   const selectedPerson = people_.find(p => p.userId === personId) ?? [...people_].sort((a, b) => b.hours - a.hours)[0];
   const matches = personQuery.trim() ? people_.filter(p => matchesQuery([p.name], personQuery)).slice(0, 8) : [];
@@ -163,10 +167,11 @@ ${rest.map(p => `${p.name} ${fmt(p.hours)} ${t.hoursUnit}`).join(', ')}` });
           {!people.length && <div className="records-empty">{t.noHoursThisMonth}</div>}
           <div className="hbars">
             {people.map(p => (
-              <Bar key={p.userId} label={<span className="hbar-name">{p.name}</span>} value={`${fmt(p.hours)} ${t.hoursUnit}`} sub={`${p.days} ${t.daysUnit}`}
-                ratio={p.hours / maxPerson} title={`${p.name}: ${fmt(p.hours)} ${t.hoursUnit}, ${p.days} ${t.daysUnit}`} onClick={() => openPerson(p.userId)} />
+              <Bar key={p.userId} label={<span className="hbar-name">{p.name}</span>} value={`${fmt(p.hours)} ${t.hoursUnit}`} sub={`${p.days} ${t.daysUnit} · ${fmt(p.hours / DAY_HOURS)} ${t.manDay}`}
+                ratio={p.hours / maxPerson} title={`${p.name}: ${fmt(p.hours)} ${t.hoursUnit}, ${p.days} ${t.daysUnit} (${fmt(p.hours / DAY_HOURS)} ${t.manDay} = ${t.hoursUnit} ÷ ${DAY_HOURS})`} onClick={() => openPerson(p.userId)} />
             ))}
           </div>
+          {taskView && <ProjectTaskHours t={t} rows={taskView.rows} unassigned={taskView.unassigned} />}
         </section>
       ) : (
         <section>
