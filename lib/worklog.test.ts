@@ -225,6 +225,10 @@ describe('previousWorkday', () => {
     expect(previousWorkday('2026-11-22')).toBe('2026-11-20'); // Sunday
     expect(previousWorkday('2026-11-21')).toBe('2026-11-20'); // Saturday
   });
+  it('skips public holidays that are days off', () => {
+    // Mon 2026-12-28 → Thu 12-24 (cuti bersama) and Fri 12-25 (Natal) off → Wed 12-23
+    expect(previousWorkday('2026-12-28', new Set(['2026-12-24', '2026-12-25']))).toBe('2026-12-23');
+  });
   it('crosses month and year boundaries', () => {
     expect(previousWorkday('2026-12-01')).toBe('2026-11-30');
     expect(previousWorkday('2027-01-01')).toBe('2026-12-31');

@@ -157,7 +157,8 @@ describe('personMonths', () => {
 describe('personLoad', () => {
   // u1 on 10-05: Gedung 4 + Jembatan 5 + manual 1 + quotation 2 = 12 h (overload); 10-06: 2 h on one project.
   it('counts work days, days over 8 h, and days within 8 h on more than one activity', () => {
-    expect(personLoad(logs, 'u1', '2026-10')).toEqual({ hours: 14, workDays: 2, manDays: 1.75, overloadDays: 1, multiDays: 0 });
+    expect(personLoad(logs, 'u1', '2026-10')).toEqual({ hours: 14, workDays: 2, manDays: 1.75, overloadDays: 1, multiDays: 0, holidayDays: 0 });
+    expect(personLoad(logs, 'u1', '2026-10', new Set(['2026-10-06', '2026-10-08'])).holidayDays).toBe(1);
     const day = [log({ hours: 4 }), log({ hours: 4, category: 'training', project_id: null, projects: null }), log({ hours: 8, log_date: '2026-10-07' })];
     expect(personLoad(day, 'u1', null)).toMatchObject({ workDays: 2, overloadDays: 0, multiDays: 1 });
   });

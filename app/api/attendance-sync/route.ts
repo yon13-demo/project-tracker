@@ -1,6 +1,7 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
-import { attendanceConfigured, getAttendanceDay } from '@/lib/attendanceServer';
+import { attendanceConfigured, getAttendanceDay, getHolidays } from '@/lib/attendanceServer';
+import { holidaySyncRange, staleHolidayDays } from '@/lib/holidays';
 import { divisionUpdates, jakartaToday, mapLimit, syncDates, toAttendanceRow, type AttendanceRow } from '@/lib/attendanceSync';
 
 export const runtime = 'nodejs';
@@ -67,8 +68,31 @@ export async function GET(request: NextRequest) {
   if (failed < jobs.length) {
     await db.from('admin_settings').upsert({ key: 'attendance_synced_at', value: syncedAt, updated_at: syncedAt }, { onConflict: 'key' });
   }
+  const holidays = await syncHolidays(db, today);
+
   const cutoff = new Date(Date.parse(`${today}T00:00:00Z`) - KEEP_DAYS * 86_400_000).toISOString().slice(0, 10);
   await db.from('attendance_days').delete().lt('work_date', cutoff);
 
-  return NextResponse.json({ ok: failed === 0, people: emails.size, dates: dates.length, rows: rows.length, failed, synced_at: syncedAt });
+  return NextResponse.json({ ok: failed === 0, people: emails.size, dates: dates.length, rows: rows.length, failed, holidays, synced_at: syncedAt });
+}
+
+// Public holidays (last year → next year) into Weave's `holidays`, removing days the attendance system dropped.
+// Never fails the sync: before weave_holidays / schema v13 exist this just reports the reason.
+async function syncHolidays(db: SupabaseClient, today: string): Promise<number | string> {
+  try {
+    const range = holidaySyncRange(today);
+    const fresh = await getHolidays(range.from, range.to);
+    const syncedAt = new Date().toISOString();
+    if (fresh.length) {
+      const { error } = await db.from('holidays').upsert(fresh.map(h => ({ ...h, synced_at: syncedAt })), { onConflict: 'day' });
+      if (error) return error.message;
+    }
+    const { data: stored, error } = await db.from('holidays').select('day').gte('day', range.from).lte('day', range.to);
+    if (error) return error.message;
+    const stale = staleHolidayDays((stored ?? []).map(r => r.day as string), fresh, range);
+    if (stale.length) await db.from('holidays').delete().in('day', stale);
+    return fresh.length;
+  } catch (e) {
+    return e instanceof Error ? e.message : 'holidays failed';
+  }
 }

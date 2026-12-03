@@ -18,8 +18,8 @@ const itemName = (r: ProjectHours) => (r.code ? `${r.code} ${r.name}` : r.name);
 
 // "Per orang": one person, one month at a time.
 // Month strip (the only month picker) -> month total -> composition strip -> ranked list.
-export function PersonHours({ t, lang, logs, userId, name, month, onMonth, onOpenProject }: {
-  t: any; lang: 'id' | 'en'; logs: WorkLog[]; userId: string; name: string;
+export function PersonHours({ t, lang, logs, userId, name, month, onMonth, onOpenProject, offDays }: {
+  t: any; lang: 'id' | 'en'; logs: WorkLog[]; userId: string; name: string; offDays?: Set<string>;
   month: string; onMonth: (month: string) => void; onOpenProject: (r: ProjectHours) => void;
 }) {
   // Every month from the first with hours to the latest, with no gaps.
@@ -101,7 +101,7 @@ export function PersonHours({ t, lang, logs, userId, name, month, onMonth, onOpe
 
       {total > 0 && selected && (() => {
         // The workbook's Monitoring PIC: days worked, days over a working day, days split over activities.
-        const load = personLoad(logs, userId, selected.month);
+        const load = personLoad(logs, userId, selected.month, offDays);
         const high = isHighLoad(logs, userId, selected.month);
         return (
           <div className="pload">
@@ -110,6 +110,7 @@ export function PersonHours({ t, lang, logs, userId, name, month, onMonth, onOpe
               {load.overloadDays > 0 && <span aria-hidden>! </span>}<strong>{load.overloadDays}</strong> {t.overloadDays.replace('{h}', String(DAY_HOURS))}
             </span>
             <span title={t.multiDaysTitle.replace('{h}', String(DAY_HOURS))}><strong>{load.multiDays}</strong> {t.multiDays}</span>
+            {load.holidayDays > 0 && <span className="pload-holiday" title={t.holidayWorkDaysTitle}><strong>{load.holidayDays}</strong> {t.holidayWorkDays}</span>}
             {high && <span className="pload-warn" title={t.highLoadTitle}><span aria-hidden>▲ </span>{t.highLoad}</span>}
           </div>
         );

@@ -166,11 +166,12 @@ export function personMonths(logs: WorkLog[], userId: string, months: string[]):
 // ─── Workload and work types (the Automation workbook's Monitoring PIC and Project sheets) ─────────────
 export const DAY_HOURS = 8; // a working day; more logged in one day = overload ("bentrok")
 
-export type PersonLoad = { hours: number; workDays: number; overloadDays: number; multiDays: number; manDays: number };
+export type PersonLoad = { hours: number; workDays: number; overloadDays: number; multiDays: number; manDays: number; holidayDays: number };
 
 // One person's days in a month (or all time): days with hours, days over DAY_HOURS, and days within
 // DAY_HOURS spent on more than one activity (project / quotation / training / other).
-export function personLoad(logs: WorkLog[], userId: string, month: string | null): PersonLoad {
+// `offDays`: public holidays that are days off; days with hours on them are counted in holidayDays.
+export function personLoad(logs: WorkLog[], userId: string, month: string | null, offDays?: Set<string>): PersonLoad {
   const days = new Map<string, { hours: number; keys: Set<string> }>();
   for (const l of work(logs)) {
     if (l.user_id !== userId || (month && !l.log_date.startsWith(month))) continue;
@@ -184,6 +185,7 @@ export function personLoad(logs: WorkLog[], userId: string, month: string | null
     hours, workDays: list.length, manDays: hours / DAY_HOURS,
     overloadDays: list.filter(d => d.hours > DAY_HOURS + 1e-9).length,
     multiDays: list.filter(d => d.hours <= DAY_HOURS + 1e-9 && d.keys.size > 1).length,
+    holidayDays: offDays ? [...days.keys()].filter(d => offDays.has(d)).length : 0,
   };
 }
 
