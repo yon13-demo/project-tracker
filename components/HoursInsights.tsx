@@ -48,7 +48,7 @@ function Bar({ label, sub, value, ratio, muted, tape, segments, title, onClick }
 
 // Admin panel under "Total jam kerja": hours per project for a month, and who worked on a project.
 // `tasks` (schema v7+): adds the per-work-type table to "Per proyek".
-export function HoursInsights({ t, lang, logs, tasks }: { t: any; lang: 'id' | 'en'; logs: WorkLog[]; tasks?: ProjectTask[] }) {
+export function HoursInsights({ t, lang, logs, tasks, offDays }: { t: any; lang: 'id' | 'en'; logs: WorkLog[]; tasks?: ProjectTask[]; offDays?: Set<string> }) {
   const months = useMemo(() => monthTotals(logs), [logs]);
   const [tab, setTab] = useState<'month' | 'project' | 'person'>('month');
   const [month, setMonth] = useState(() => months[months.length - 1]?.month ?? new Date().toISOString().slice(0, 7));
@@ -193,7 +193,7 @@ ${rest.map(p => `${p.name} ${fmt(p.hours)} ${t.hoursUnit}`).join(', ')}` });
             <>
               <div className="insights-sub"><strong>{selectedPerson.name}</strong></div>
               <PersonHours t={t} lang={lang} logs={logs} userId={selectedPerson.userId} name={selectedPerson.name}
-                month={month} onMonth={setMonth} onOpenProject={openProject} />
+                month={month} onMonth={setMonth} onOpenProject={openProject} offDays={offDays} />
             </>
           )}
         </section>
