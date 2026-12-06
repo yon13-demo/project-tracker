@@ -72,7 +72,9 @@ $BuildAllowed = @(
     'Bash(npm test:*)', 'Bash(npm run:*)', 'Bash(npx vitest:*)', 'Bash(npx tsc:*)',
     'Bash(pnpm test:*)', 'Bash(pnpm run:*)',
     'Bash(bash scripts/test-ph-sql.sh:*)', 'Bash(docker ps:*)', 'Bash(docker logs:*)', 'Bash(docker exec:*)',
-    'Bash(ls:*)', 'Bash(mkdir:*)'
+    'Bash(docker info:*)', 'Bash(docker version:*)',
+    'Bash(ls:*)', 'Bash(mkdir:*)', 'Bash(cd:*)', 'Bash(pwd:*)', 'Bash(cat:*)', 'Bash(head:*)', 'Bash(tail:*)',
+    'Bash(echo:*)', 'Bash(wc:*)', 'Bash(sort:*)', 'Bash(diff:*)'
 )
 $BuildDenied = @(
     'Bash(git push:*)', 'Bash(git rm:*)', 'Bash(git reset:*)', 'Bash(git clean:*)', 'Bash(rm:*)',
@@ -563,7 +565,7 @@ function Invoke-OneStep([string]$Id) {
     $base = Get-Head
     $refsBefore = Get-Refs
     # 3. build
-    $suffix = ' Do not change any step checkbox in REWORK-PLAN.md and do not edit STATUS.md: the runner does that. Leave no uncommitted changes.'
+    $suffix = ' Do not change any step checkbox in REWORK-PLAN.md and do not edit STATUS.md: the runner does that. Leave no uncommitted changes. You are already in the repo root; do not cd elsewhere.'
     $buildPrompt = 'Read REWORK-PLAN.md, AGENT-WORKFLOW.md and briefs/' + $Id + '.md. Do the step. Run the tests. Commit on this branch. Do not push. Do not run anything on the live Supabase.' + $suffix
     $null = Invoke-Claude -StepId $Id -Stage 'build' -Model 'opus' -Prompt $buildPrompt -Allowed $BuildAllowed -Denied $BuildDenied
     Test-AfterBuild $Id $base 'the build' $refsBefore
