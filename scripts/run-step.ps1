@@ -111,7 +111,7 @@ function Get-CurrentBranch { return @(Invoke-Git rev-parse --abbrev-ref HEAD)[0]
 
 function Get-Dirty {
     # Ignored files (logs\, env.local, ms-projects\) are not listed.
-    return @(Invoke-Git status --porcelain --untracked-files=all | Where-Object { $_ -ne '' })
+    return ,@(Invoke-Git status --porcelain --untracked-files=all | Where-Object { $_ -ne '' })
 }
 
 function Commit-Staged([string]$Message) {
