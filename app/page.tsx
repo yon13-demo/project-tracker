@@ -367,14 +367,8 @@ export default function Home() {
 
   const load = useCallback(async () => {
     if (!configured) return setLoading(false);
-    // getUser() asks the server; it fails for a moment while an expired token is being refreshed (returning to
-    // the tab, waking the PC) or on a network blip. Only show the login page when there is no stored session at all.
-    let { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) { setProfile(null); setLoading(false); return; }
-      user = session.user;
-    }
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { setProfile(null); setLoading(false); return; }
     const { data: own } = await supabase.from('profiles').select('id,full_name,role,dev_access,dev_role').eq('id', user.id).single();
     if (!own) return setLoading(false);
     const metadata = user.user_metadata || {};
