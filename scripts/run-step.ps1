@@ -106,8 +106,8 @@ function Invoke-Git {
 
 function Get-Refs { return ((Invoke-Git for-each-ref refs/remotes '--format=%(refname) %(objectname)') -join "`n") }
 
-function Get-Head { return (Invoke-Git rev-parse HEAD)[0] }
-function Get-CurrentBranch { return (Invoke-Git rev-parse --abbrev-ref HEAD)[0] }
+function Get-Head { return @(Invoke-Git rev-parse HEAD)[0] }
+function Get-CurrentBranch { return @(Invoke-Git rev-parse --abbrev-ref HEAD)[0] }
 
 function Get-Dirty {
     # Ignored files (logs\, env.local, ms-projects\) are not listed.
