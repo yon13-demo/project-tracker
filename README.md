@@ -32,6 +32,17 @@ Form pencatatan kerja menampilkan jam absen (clock-in → clock-out) dan cuti da
 
 Tanpa variabel ini form tetap berjalan dan hanya menampilkan "Absensi tidak tersedia". Jika kode bocor, jalankan `rotate_code()` lagi; kode lama langsung tidak berlaku.
 
+### Project Hours (opsional)
+
+`/proyek` membaca workbook Project Hour Tracker (v23) yang di-upload dan menghitung ulang semua angkanya di database, sama seperti Excel (`PROJECT_HOURS_DASHBOARD.md`). Akses per nomor badge absensi.
+
+1. Di SQL Editor Supabase **Weave**, jalankan `supabase/schema-v11-project-hours.sql`. Badge 2 langsung boleh upload.
+2. Di SQL Editor Supabase **absensi**, jalankan lagi `supabase/attendance/weave-attendance-access.sql` (sekarang juga mengirim nomor badge). Sinkronisasi absensi lalu mengisi badge tiap akun Weave, admin juga.
+3. Sebelum versi Weave ini live, isi badge uploader pertama sekali secara manual (perintah ada di kepala berkas v11).
+4. Admin Weave mengatur siapa boleh upload / membuka Explorer di `/proyek/akses`. Uploader membuka `/proyek/upload`.
+
+Layar TV memakai `ph_dashboard_tv()` dengan publishable key (dashBoc `project/index.html`). Tes database: `bash scripts/test-ph-sql.sh` (Docker, tanpa Supabase).
+
 Di panel Admin, `Pengaturan Admin` menyediakan pilihan metode login `Password`, `Microsoft`, atau `Keduanya`. Nama akun Microsoft diambil dari metadata `name`/`full_name` dan email berasal dari akun OAuth.
 
 ## Mengapa bukan SQLite?

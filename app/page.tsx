@@ -6,7 +6,7 @@ import {
   Globe2, KeyRound, LogOut, Pencil, Plus, Trash2, UserPlus, Users,
   Download, FolderPlus, AlertCircle, ChevronDown, Check,
   ToggleLeft, ToggleRight, Clock, Info, X, Shield, ScrollText,
-  Settings, UserCog, AtSign, Mail, Sun, Moon
+  Settings, UserCog, AtSign, Mail, Sun, Moon, BarChart3
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { showAlert, showStatus, registerNotifiers } from '@/lib/notify';
@@ -276,6 +276,8 @@ function formatLogAction(action: string, details: any, lang: Lang): string {
 export default function Home() {
   const [lang, setLang] = useState<Lang>('id');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  // Project Hours (/proyek, schema v11): shown in the header to people whose badge has access, and to admins.
+  const [phAccess, setPhAccess] = useState<{ can_view: boolean; is_admin: boolean } | null>(null);
   const t = text[lang];
   const [profile, setProfile] = useState<Profile | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -322,6 +324,11 @@ export default function Home() {
   }, [theme]);
 
   useEffect(() => {
+    if (!profile?.id) { setPhAccess(null); return; }
+    supabase.rpc('ph_my_access').then(({ data, error }) => setPhAccess(error ? null : (data as { can_view: boolean; is_admin: boolean })));
+  }, [profile?.id]);
+
+  useEffect(() => {
     fetch('/api/popups').then(response => response.ok ? response.json() : []).then(data => setActivePopups(data || [])).catch(() => {});
   }, []);
 
@@ -360,8 +367,14 @@ export default function Home() {
 
   const load = useCallback(async () => {
     if (!configured) return setLoading(false);
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { setProfile(null); setLoading(false); return; }
+    // getUser() asks the server; it fails for a moment while an expired token is being refreshed (returning to
+    // the tab, waking the PC) or on a network blip. Only show the login page when there is no stored session at all.
+    let { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { setProfile(null); setLoading(false); return; }
+      user = session.user;
+    }
     const { data: own } = await supabase.from('profiles').select('id,full_name,role,dev_access,dev_role').eq('id', user.id).single();
     if (!own) return setLoading(false);
     const metadata = user.user_metadata || {};
@@ -769,6 +782,7 @@ export default function Home() {
           <button className="icon-button" onClick={() => supabase.auth.signOut()}>
             <LogOut size={15} />{t.logout}
           </button>
+          {phAccess && (phAccess.can_view || phAccess.is_admin) && <a className="btn-secondary" href="/proyek"><BarChart3 size={15} /> Project Hours</a>}
           {profile.dev_access && <a className="btn-secondary" href="/dev"><Shield size={15} /> Weave-DevOps</a>}
         </div>
       </header>
