@@ -39,9 +39,11 @@ Excel's place: **a small-data tool and an export, no longer the main road into W
 ## 3. Phases
 
 Each step is one chat. "Done" = tests pass + checked in the real app/TV + doc updated.
+Boxes: `[ ]` to do · `[~]` built and reviewed, waiting for the owner's check (set by `scripts/run-step.ps1`) · `[x]` checked and done (only the owner sets this).
 
 ### Phase A — Stabilise (before anything new)
 - [x] A1 Commit `feat/project-hours` in logical commits (SQL v11–v17, Explorer, Rencana, TV); no secrets, no workbook.
+- [ ] A1b Move the `getSession()` fallback (login stays when `getUser()` fails for a moment) out of this branch: it changes the main Weave login, not Project Hours. It goes to its own branch `fix/session-fallback` off main, for a separate merge. Brief: `briefs/A1b.md`.
 - [x] A2 DHTMLX Gantt: **decided 7 Dec — we go with DHTMLX.** Buy the PRO licence (owner: you) and put the licence key in the live config before G2. Until it is bought, Rencana stays preview-only (trial). Nothing else waits on it. No code change needed for the decision itself.
 - [ ] A3 Merge the docs: `PROJECT_HOURS_DASHBOARD.md` = spec, this file = plan, delete `NEXT-STEPS.md`.
 
