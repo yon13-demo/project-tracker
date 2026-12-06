@@ -41,8 +41,8 @@ Excel's place: **a small-data tool and an export, no longer the main road into W
 Each step is one chat. "Done" = tests pass + checked in the real app/TV + doc updated.
 
 ### Phase A — Stabilise (before anything new)
-- [ ] A1 Commit `feat/project-hours` in logical commits (SQL v11–v17, Explorer, Rencana, TV); no secrets, no workbook.
-- [ ] A2 DHTMLX Gantt: **decided 7 Dec — we go with DHTMLX.** Buy the PRO licence (owner: you) and put the licence key in the live config before G2. Until it is bought, Rencana stays preview-only (trial). No code change needed for the decision itself.
+- [x] A1 Commit `feat/project-hours` in logical commits (SQL v11–v17, Explorer, Rencana, TV); no secrets, no workbook.
+- [x] A2 DHTMLX Gantt: **decided 7 Dec — we go with DHTMLX.** Buy the PRO licence (owner: you) and put the licence key in the live config before G2. Until it is bought, Rencana stays preview-only (trial). Nothing else waits on it. No code change needed for the decision itself.
 - [ ] A3 Merge the docs: `PROJECT_HOURS_DASHBOARD.md` = spec, this file = plan, delete `NEXT-STEPS.md`.
 
 ### Phase B — One set of people
@@ -113,7 +113,7 @@ D can move earlier if people still depend on Excel. F1–F2 (storyboard, prototy
 | 1 | Is Excel still a way **into** Weave, or only an export? | Both for now; new projects go MPP → Weave directly |
 | 2 | Plan file format | MS Project **XML** (Save As); rules in `MSPROJECT-CONVENTIONS.md` |
 | 3 | Who reads the weekly report, and on which day? | Management, Monday morning; snapshot Friday 17:00 |
-| 4 | DHTMLX PRO licence: buy? | **Go with DHTMLX** (7 Dec). Buy PRO and add the key before G2; Rencana is preview-only until then |
+| 4 | DHTMLX PRO licence: buy? | **Go with DHTMLX** (7 Dec). Buy PRO and add the key before G2; Rencana is preview-only until then; nothing else waits on it |
 | 5 | Do MPP resources = the PIC of a work type? | **Yes** (confirmed in C1: Kinan, Ijen, Bagas, Irsyad on type tasks) |
 | 6 | Irsyad and Tito: Automation or not? | **Automation** (7 Dec). Set in Weave, step B3 |
 | 7 | Name pairs | Alvin = Alfin, Ijen = Ijlaluddin (7 Dec). More pairs are added in the alias screen (B1) |
