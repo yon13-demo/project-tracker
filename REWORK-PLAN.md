@@ -1,7 +1,7 @@
 # Project Hours — rework plan (4 Dec 2026, updated 7 Dec 2026)
 
 One flow, from the PM's plan in MS Project to the weekly report on the TV, with one owner for each piece of data.
-This file replaces the loose "next steps" list: every new chat starts here, does **one step**, and ticks it.
+This file is the **plan**; the spec (what is built and how it behaves) is **`PROJECT_HOURS_DASHBOARD.md`**. It replaces the old `NEXT-STEPS.md` (deleted in A3): every new chat starts here, does **one step**, and ticks it.
 Who plans, builds and reviews each step: **`AGENT-WORKFLOW.md`**. Step briefs live in `briefs/`, review notes in `reviews/`.
 
 ```
@@ -17,7 +17,7 @@ Who plans, builds and reviews each step: **`AGENT-WORKFLOW.md`**. Step briefs li
 |---|---|---|
 | ① MS Project | PM builds the plan (tasks, dates, PIC, links). Example: `[PLAN] Proj Sch LOreal Canada Montreal 20T SMS Skid_R0.mpp` | Reaches Weave only through Excel: tasks copied into sheet **MPP Data**, then mapped by UID by hand in **MPP Mapping**. The PICs (MPP resources) and the baseline are lost on the way |
 | ② Excel v24 | Setup, Log Harian, MPP Data/Mapping, Project 1–6, Ringkasan. Spec: `Project_Hour_Tracker_v24_AsBuilt_Spec.md` | Fixed size (6 projects × 8 types, 2,000 log rows). Same rules are coded twice (Excel formulas + SQL) |
-| ② Weave | Upload of v24 → Explorer; Rencana Gantt (DHTMLX trial) is master of the plan after seeding; hours and PIC from Weave (v13–v17) | Names differ between the upload and Weave (Alvin/Alfin, Ijen/Ijlaluddin). Still on branch `feat/project-hours`, **nothing committed**. DHTMLX licence not decided |
+| ② Weave | Upload of v24 → Explorer; Rencana Gantt (DHTMLX trial) is master of the plan after seeding; hours and PIC from Weave (v13–v17) | Names differ between the upload and Weave (Alvin/Alfin, Ijen/Ijlaluddin). On branch `feat/project-hours`, committed 7 Dec (A1), not merged. DHTMLX PRO to be bought before G2 (A2) |
 | ③ Weekly report | None as such: the TV shows "now" | Monday's numbers change on Tuesday; no "this week vs last week" |
 | ④ TV | 6 static slides grown one by one | Not a story; every slide looks the same; no focus |
 
@@ -120,3 +120,10 @@ D can move earlier if people still depend on Excel. F1–F2 (storyboard, prototy
 | 8 | Does the PM accept the 11 MS Project rules? | **Yes** (7 Dec) |
 | 9 | What does management ask every Monday? | Task status, PIC per task, overload (7 Dec) |
 | 10 | Agents | Sonnet 5.5 plans, Opus 5.5 builds, `agy.exe` (Gemini 4 Hydrogen, High) reviews. See `AGENT-WORKFLOW.md` |
+
+## 6. Backlog (not in a phase yet)
+
+Carried over from the old `NEXT-STEPS.md`. Pick one only when a phase does not need the chat.
+- Assign PICs in Rencana (Tim view), then check that TV slides 6 and 3 fill (the 4-week estimate is empty until then).
+- Rencana: drag a bar between Tim lanes to reassign the PIC.
+- Rencana: capacity warning when assigning a PIC already over 40 h/week (same estimate as TV slide 3).

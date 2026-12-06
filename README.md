@@ -34,9 +34,9 @@ Tanpa variabel ini form tetap berjalan dan hanya menampilkan "Absensi tidak ters
 
 ### Project Hours (opsional)
 
-`/proyek` membaca workbook Project Hour Tracker (v23) yang di-upload dan menghitung ulang semua angkanya di database, sama seperti Excel (`PROJECT_HOURS_DASHBOARD.md`). Akses per nomor badge absensi.
+`/proyek` membaca workbook Project Hour Tracker (v23 atau v24; v24 menambah kolom P "Predecessors" di MPP Mapping) yang di-upload dan menghitung ulang semua angkanya di database, sama seperti Excel. `/proyek/rencana` menyunting rencana (Gantt DHTMLX; versi trial, hanya untuk preview sampai lisensi PRO dibeli). Spesifikasi: `PROJECT_HOURS_DASHBOARD.md`; rencana kerja: `REWORK-PLAN.md`. Akses per nomor badge absensi.
 
-1. Di SQL Editor Supabase **Weave**, jalankan `supabase/schema-v11-project-hours.sql`. Badge 2 langsung boleh upload.
+1. Di SQL Editor Supabase **Weave**, jalankan berurutan `supabase/schema-v11-project-hours.sql` sampai `schema-v17-tv-load.sql` (v11, v12, …, v17; aman dijalankan ulang). Badge 2 langsung boleh upload.
 2. Di SQL Editor Supabase **absensi**, jalankan lagi `supabase/attendance/weave-attendance-access.sql` (sekarang juga mengirim nomor badge). Sinkronisasi absensi lalu mengisi badge tiap akun Weave, admin juga.
 3. Sebelum versi Weave ini live, isi badge uploader pertama sekali secara manual (perintah ada di kepala berkas v11).
 4. Admin Weave mengatur siapa boleh upload / membuka Explorer di `/proyek/akses`. Uploader membuka `/proyek/upload`.

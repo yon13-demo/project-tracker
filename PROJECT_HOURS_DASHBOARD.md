@@ -1,6 +1,8 @@
 # Project Hours Dashboard — build spec (plan)
 
-Status: **phases 1–4 built** on Weave branch `feat/project-hours` (not merged yet), preview on the server PC; phase 5 not started (§12). **Phase 6, planning in Weave (§13): step 6a built 2 Dec 2026 (§13.13); 6b, 6c and 6f built 3 Dec 2026 with DHTMLX Gantt PRO's own engine (§13.14); 6d–6e not started.** Source: `Project_Hour_Tracker_Dashboard_Automation_v23.xlsx`; **v24** adds MPP Mapping column P "Predecessors" (§13.3).
+This file is the **spec**: what is built and how it must behave. What to do next, step by step: **`REWORK-PLAN.md`**.
+
+Status: **phases 1–4 built** on Weave branch `feat/project-hours` (committed 7 Dec 2026, not merged yet; migrations v11–v17 already run on the live Weave Supabase), preview on the server PC; phase 5 not started (§12). **Phase 6, planning in Weave (§13): step 6a built 2 Dec 2026 (§13.13); 6b, 6c and 6f built 3 Dec 2026 with DHTMLX Gantt PRO's own engine (§13.14); 6d–6e not started.** Source: `Project_Hour_Tracker_Dashboard_Automation_v23.xlsx`; **v24** adds MPP Mapping column P "Predecessors" (§13.3).
 A copy of this file is kept in both `dashBoc/` (TV) and `project-tracker/` (Weave).
 
 Two separate products, fed by one upload:
@@ -566,3 +568,11 @@ DHTMLX's "Team lanes" sample (`samples/50_showcase/12_resource_swimlanes.html`) 
 
 Planners set the **PIC** in the double-click dialog (tickboxes, Automation people only). It shows in the "Belum disimpan" strip ("1 PIC berubah"). Simpan sends it as `people` in `ph_plan_apply`, stored in `ph_plan_people`, field 'people' of the batch. "Batalkan simpanan" undoes it, and the TV's slide 5 lists it ("juga: PIC"). In the PIC column a planned PIC shows in full colour; the last Weave logger shows muted until someone is planned.
 Database: `schema-v15-plan-people.sql` (after v14). Tests: `supabase/tests/ph-v15.sql`, plus unit tests for `laneOf` and the people diff.
+
+## 14. Where it runs (state on 4 Dec 2026, from the old NEXT-STEPS.md)
+
+- Migrations v11–v17 are run on the live Weave Supabase; slide 3 shows real Weave workload (checked live 4 Dec 2026).
+- Deploy: TV pages with `dashBoc/deploy-server.ps1` (→ 192.168.1.222:8780); Weave preview with `dashBoc/deploy-weave-preview.ps1` (→ 192.168.1.222:8781).
+- DHTMLX Gantt PRO runs as the evaluation build: fine on the preview, **not** on live weave.web.id until the PRO licence is bought (REWORK-PLAN A2, G2).
+- Names: the upload PIC list is outdated (Alvin = Alfin, Ijen = Ijlaluddin); the TV uses Weave's Automation people. Fixed for good by the alias table (REWORK-PLAN B1–B2).
+- Checks: `bash scripts/test-ph-sql.sh` 238 pass; `npm test` 288 pass; `next build` passes.
