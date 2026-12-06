@@ -565,7 +565,7 @@ function Invoke-OneStep([string]$Id) {
     $base = Get-Head
     $refsBefore = Get-Refs
     # 3. build
-    $suffix = ' Do not change any step checkbox in REWORK-PLAN.md and do not edit STATUS.md: the runner does that. Leave no uncommitted changes. You are already in the repo root; do not cd elsewhere.'
+    $suffix = ' Do not change any step checkbox in REWORK-PLAN.md and do not edit STATUS.md: the runner does that. Leave no uncommitted changes. You are already in the repo root; do not cd elsewhere. Do not edit briefs/ or reviews/. If nothing needs to change, make no commit and say so in your answer.'
     $buildPrompt = 'Read REWORK-PLAN.md, AGENT-WORKFLOW.md and briefs/' + $Id + '.md. Do the step. Run the tests. Commit on this branch. Do not push. Do not run anything on the live Supabase.' + $suffix
     $null = Invoke-Claude -StepId $Id -Stage 'build' -Model 'opus' -Prompt $buildPrompt -Allowed $BuildAllowed -Denied $BuildDenied
     Test-AfterBuild $Id $base 'the build' $refsBefore
