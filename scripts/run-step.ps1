@@ -340,7 +340,6 @@ function Invoke-Claude {
     if ($denials.Count -gt 0) {
         Fail ($StepId + ' ' + $Stage + ' needed a tool that is not on the allowed list:') `
             (($lines -join [Environment]::NewLine) + [Environment]::NewLine + 'Add it to $BuildAllowed in scripts\run-step.ps1 if it is safe, or do this part by hand. Check git status: the stage may have left work half done.')
-        if ($Soft) { return $null }
     }
     $isError = $false
     if ($j.PSObject.Properties['is_error']) { $isError = [bool]$j.is_error }
