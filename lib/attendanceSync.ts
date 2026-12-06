@@ -43,3 +43,12 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) =>
 export function divisionUpdates(found: Map<string, string | null>, current: Map<string, string | null>): { id: string; division: string }[] {
   return [...found].filter(([id, d]) => d && !current.get(id)).map(([id, d]) => ({ id, division: d! }));
 }
+
+// Badge numbers to write to profile_badges (Project Hours access, schema v11): new or changed ones only.
+// Unlike the division, the attendance system decides the badge, so a different badge replaces the old one.
+export function badgeUpdates(found: Map<string, string>, current: Map<string, string | null>, syncedAt: string): { profile_id: string; badge_number: string; synced_at: string }[] {
+  return [...found]
+    .map(([id, b]) => [id, b.trim()] as const)
+    .filter(([id, b]) => b && current.get(id) !== b)
+    .map(([id, b]) => ({ profile_id: id, badge_number: b, synced_at: syncedAt }));
+}
