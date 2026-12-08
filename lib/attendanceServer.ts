@@ -3,6 +3,7 @@
 // read-only function (supabase/attendance/weave-attendance-access.sql) — never the service role key.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { fromAttendanceReply, type AttendanceDay } from './attendance';
+import { fromHolidaysReply, type Holiday } from './holidays';
 
 let client: SupabaseClient | null = null;
 
@@ -26,4 +27,13 @@ export async function getAttendanceDay(email: string, date: string): Promise<Att
   });
   if (error) throw new Error(error.message);
   return fromAttendanceReply(date, data);
+}
+
+// Public holidays from `from` to `to` (both included). Throws when the attendance side has no weave_holidays yet.
+export async function getHolidays(from: string, to: string): Promise<Holiday[]> {
+  const { data, error } = await attendanceClient().rpc('weave_holidays', {
+    p_from: from, p_to: to, p_code: process.env.ATTENDANCE_ACCESS_CODE!,
+  });
+  if (error) throw new Error(error.message);
+  return fromHolidaysReply(data);
 }

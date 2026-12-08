@@ -187,10 +187,13 @@ export function groupLogsByProject(logs: WorkLog[]): ProjectGroup[] {
   return list.sort((a, b) => b.days[0].date.localeCompare(a.days[0].date));
 }
 
-// The last working day before `today` (YYYY-MM-DD): yesterday, or Friday when today is Sat–Mon.
-export function previousWorkday(today: string): string {
+// The last working day before `today` (YYYY-MM-DD): yesterday, or Friday when today is Sat–Mon,
+// skipping public holidays that are days off (`off`), at most a month back.
+export function previousWorkday(today: string, off?: Set<string>): string {
   const d = new Date(`${today}T00:00:00Z`);
-  do d.setUTCDate(d.getUTCDate() - 1); while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  let n = 0;
+  do d.setUTCDate(d.getUTCDate() - 1);
+  while ((d.getUTCDay() === 0 || d.getUTCDay() === 6 || off?.has(d.toISOString().slice(0, 10))) && ++n < 31);
   return d.toISOString().slice(0, 10);
 }
 

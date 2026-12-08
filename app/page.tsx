@@ -6,7 +6,7 @@ import {
   Globe2, KeyRound, LogOut, Pencil, Plus, Trash2, UserPlus, Users,
   Download, FolderPlus, AlertCircle, ChevronDown, Check,
   ToggleLeft, ToggleRight, Clock, Info, X, Shield, ScrollText,
-  Settings, UserCog, AtSign, Mail, Sun, Moon, BarChart3
+  Settings, UserCog, AtSign, Mail, Sun, Moon, BarChart3, CalendarDays
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { showAlert, showStatus, registerNotifiers } from '@/lib/notify';
@@ -32,6 +32,7 @@ import { useProjectTasks, type TasksApi } from '@/components/useProjectTasks';
 import { ProgressReviewList } from '@/components/ProgressReviewList';
 import { ProjectTasksPanel } from '@/components/ProjectTasksPanel';
 import { missingRequiredTask, projectProgress, taskScope, type TaskContext } from '@/lib/tasks';
+import { daysOff, holidayOn, lowHoursLimit, type Holiday } from '@/lib/holidays';
 import { LOG_HARIAN_HEADERS, LOG_HARIAN_MAX_ROWS, buildLogHarian, type ApprovedStep, type UnmappedReason } from '@/lib/logHarian';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -44,7 +45,7 @@ type AdminLog = {
   target?: { full_name: string } | null;
 };
 type LoginMethod = 'password' | 'microsoft' | 'both';
-type AdminSettings = { allow_signup: boolean; login_domain: string; use_domain_login: boolean; login_method: LoginMethod; maintenance_mode: boolean; main_domain: string };
+type AdminSettings = { allow_signup: boolean; login_domain: string; use_domain_login: boolean; login_method: LoginMethod; maintenance_mode: boolean; main_domain: string; cuti_bersama_workday: boolean };
 type AppPopup = { id: string; title: string; body: string; custom_label: string | null; custom_url: string | null; close_label: string | null };
 
 const PROTECTED_DOMAINS = ['leonxlab.app', 'leonxlab.digital'];
@@ -72,7 +73,7 @@ const text = {
     active: 'Aktif', inactive: 'Nonaktif', activate: 'Aktifkan', deactivate: 'Nonaktifkan',
     leave: 'Cuti', addProject: 'Tambah Proyek', inputHours: 'Jam kerja',
     submit: 'Submit', checkHours: 'Periksa Jam Kerja',
-    lowHours: 'Karyawan jam kerja < 25 jam (7 hari terakhir)',
+    lowHours: 'Karyawan jam kerja < {h} jam (7 hari terakhir)',
     moreDetail: 'Detail', closeDetail: 'Tutup',
     noData: 'Tidak ada data', leaveDay: 'Cuti',
     pilihProyek: 'Pilih proyek…', namaPrjPlaceholder: 'Nama proyek',
@@ -97,7 +98,7 @@ const text = {
     switchToEmployee: 'Karyawan', switchToAdmin: 'Admin',
     logWork: 'Catat jam kerja', logWorkSub: 'Proyek & jam per tanggal', myLogs: 'Pencatatan saya',
     step0: 'Belum', step1: 'Mulai', step2: 'Setengah', step3: 'Hampir', step4: 'Selesai', progress: 'Progres', progressApproved: 'Disetujui:', progressDown: 'turun', pendingReview: 'menunggu persetujuan',
-    task: 'Tugas', noTask: 'Tanpa tugas', recentTasks: 'Terakhir dipakai', workDays: 'hari kerja', overloadDays: 'hari bentrok (> {h} jam)', overloadDaysTitle: 'Hari dengan total jam lebih dari {h} jam (BENTROK di workbook).', multiDays: 'hari multi-aktivitas', multiDaysTitle: 'Hari dengan lebih dari satu proyek/aktivitas, total tidak lebih dari {h} jam.', highLoad: 'Beban tinggi', highLoadTitle: 'Jam bulan ini lebih dari 1,25 × rata-rata semua orang.', manDay: 'man-day', manDayTitle: 'Man-day = jam ÷ {h}', perWorkType: 'Per tipe pekerjaan', colType: 'Tipe pekerjaan', colPic: 'PIC', colPeriod: 'Mulai – terakhir', colStatus: 'Status', statusDone: 'Selesai', statusRunning: 'Berjalan', statusNotStarted: 'Belum mulai', unassignedHours: '{h} jam tanpa tugas', unassignedHoursTitle: 'Jam di proyek ini yang tidak dipilih ke tugas mana pun.', archived: 'diarsipkan', optional: 'opsional', required: 'wajib', needTask: 'Pilih minimal satu tugas untuk proyek {project}.', exportLogHarian: 'Log Harian', exportLogHarianTitle: 'Export untuk sheet Log Harian (workbook Automation)', logHarianDone: '{n} baris Log Harian diekspor. Salin A2:H dari sheet Log Harian lalu tempel (Paste Values) ke Log Harian A6.', logHarianUnmapped: '{n} baris jam tanpa tipe ada di sheet Belum dipetakan.', logHarianTooMany: 'Ada {n} baris, lebih dari {max} baris yang muat di Log Harian. Pilih periode yang lebih pendek.', logHarianNoDivision: 'Belum ada orang dengan divisi Automation.',
+    task: 'Tugas', noTask: 'Tanpa tugas', recentTasks: 'Terakhir dipakai', workDays: 'hari kerja', overloadDays: 'hari bentrok (> {h} jam)', overloadDaysTitle: 'Hari dengan total jam lebih dari {h} jam (BENTROK di workbook).', multiDays: 'hari multi-aktivitas', multiDaysTitle: 'Hari dengan lebih dari satu proyek/aktivitas, total tidak lebih dari {h} jam.', highLoad: 'Beban tinggi', highLoadTitle: 'Jam bulan ini lebih dari 1,25 × rata-rata semua orang.', manDay: 'man-day', manDayTitle: 'Man-day = jam ÷ {h}', perWorkType: 'Per tipe pekerjaan', colType: 'Tipe pekerjaan', colPic: 'PIC', colPeriod: 'Mulai – terakhir', colStatus: 'Status', statusDone: 'Selesai', statusRunning: 'Berjalan', statusNotStarted: 'Belum mulai', unassignedHours: '{h} jam tanpa tugas', unassignedHoursTitle: 'Jam di proyek ini yang tidak dipilih ke tugas mana pun.', holidayNational: 'Libur nasional', holidayCutiBersama: 'Cuti bersama', holidayNote: 'Tetap bisa diisi kalau hari ini bekerja.', holidayWorkDays: 'hari kerja di hari libur', holidayWorkDaysTitle: 'Hari libur nasional (atau cuti bersama) yang tetap ada jam kerja. Jamnya dihitung normal; cek lemburnya di absensi.', holidaySettings: 'Hari libur', cutiBersamaWorkday: 'Cuti bersama dihitung hari kerja', cutiBersamaWorkdayDesc: 'OFF: cuti bersama = hari libur (bawaan). ON: cuti bersama = hari kerja biasa. Libur nasional selalu hari libur. Jam yang diisi di hari libur tetap dihitung.', holidaysSynced: '{n} hari libur tahun {y} dari absensi, disinkron otomatis.', holidaysNone: 'Belum ada hari libur dari absensi. Jalankan supabase/attendance/weave-holidays.sql (absensi) dan schema-v13-holidays.sql (Weave).', archived: 'diarsipkan', optional: 'opsional', required: 'wajib', needTask: 'Pilih minimal satu tugas untuk proyek {project}.', exportLogHarian: 'Log Harian', exportLogHarianTitle: 'Export untuk sheet Log Harian (workbook Automation)', logHarianDone: '{n} baris Log Harian diekspor. Salin A2:H dari sheet Log Harian lalu tempel (Paste Values) ke Log Harian A6.', logHarianUnmapped: '{n} baris jam tanpa tipe ada di sheet Belum dipetakan.', logHarianTooMany: 'Ada {n} baris, lebih dari {max} baris yang muat di Log Harian. Pilih periode yang lebih pendek.', logHarianNoDivision: 'Belum ada orang dengan divisi Automation.',
     progressReview: 'Persetujuan progres', pendingCount: 'menunggu', progressReviewNote: 'Progres yang diusulkan engineer saat mencatat jam. Hanya progres yang disetujui yang dihitung.', approveAll: 'Setujui semua', approve: 'Setujui', reject: 'Tolak', rejectReason: 'Alasan menolak (opsional):', reviewApproved: '{n} progres disetujui.', reviewRejected: '{n} progres ditolak.',
     tasksTitle: 'Tugas', tasksNote: 'Daftar tugas per disiplin. Engineer memilih tugas saat mencatat jam dan mengusulkan progresnya; progres yang Anda atur di sini langsung disetujui.', showArchived: 'Tampilkan arsip', noTasksYet: 'belum ada tugas', addDeliverable: 'Deliverable', addTask: 'Tambah tugas', editTask: 'Ubah tugas', wbs: 'No.', taskName: 'Nama', docType: 'Dokumen', weight: 'Bobot', weightEqual: 'sama rata', moveUp: 'Naik', moveDown: 'Turun', archive: 'Arsipkan', restore: 'Pulihkan', deleteTaskConfirm: 'Hapus {name}?',
     tasksWorked: 'Tugas yang dikerjakan', addTaskToEntry: '+ Pilih tugas…', addAnotherTask: '+ Tambah tugas lain…', removeTask: 'Hapus tugas', taskHours: 'Jam tugas',
@@ -151,7 +152,7 @@ const text = {
     active: 'Active', inactive: 'Inactive', activate: 'Activate', deactivate: 'Deactivate',
     leave: 'Leave', addProject: 'Add Project', inputHours: 'Work hours',
     submit: 'Submit', checkHours: 'Check Work Hours',
-    lowHours: 'Employees with < 25 hours (last 7 days)',
+    lowHours: 'Employees with < {h} hours (last 7 days)',
     moreDetail: 'Detail', closeDetail: 'Close',
     noData: 'No data', leaveDay: 'Leave',
     pilihProyek: 'Select project…', namaPrjPlaceholder: 'Project name',
@@ -176,7 +177,7 @@ const text = {
     support: 'Support',
     logWork: 'Log work hours', logWorkSub: 'Projects & hours per date', myLogs: 'My entries',
     step0: 'Not started', step1: 'Started', step2: 'Mid progress', step3: 'Near completion', step4: 'Completed', progress: 'Progress', progressApproved: 'Approved:', progressDown: 'down', pendingReview: 'waiting for approval',
-    task: 'Task', noTask: 'No task', recentTasks: 'Recently used', workDays: 'work days', overloadDays: 'overload days (> {h} h)', overloadDaysTitle: 'Days with more than {h} hours in total (BENTROK in the workbook).', multiDays: 'multi-activity days', multiDaysTitle: 'Days on more than one project/activity, {h} hours or less in total.', highLoad: 'High load', highLoadTitle: 'Hours this month are more than 1.25 x the average of everyone.', manDay: 'man-day', manDayTitle: 'Man-day = hours / {h}', perWorkType: 'Per work type', colType: 'Work type', colPic: 'PIC', colPeriod: 'First – last', colStatus: 'Status', statusDone: 'Done', statusRunning: 'In progress', statusNotStarted: 'Not started', unassignedHours: '{h} h without a task', unassignedHoursTitle: 'Hours on this project not assigned to any task.', archived: 'archived', optional: 'optional', required: 'required', needTask: 'Pick at least one task for project {project}.', exportLogHarian: 'Log Harian', exportLogHarianTitle: 'Export for the Log Harian sheet (Automation workbook)', logHarianDone: '{n} Log Harian rows exported. Copy A2:H from the Log Harian sheet and paste (Paste Values) into Log Harian A6.', logHarianUnmapped: '{n} rows of hours without a work type are in the Belum dipetakan sheet.', logHarianTooMany: '{n} rows, more than the {max} rows Log Harian holds. Pick a shorter period.', logHarianNoDivision: 'Nobody has the Automation division yet.',
+    task: 'Task', noTask: 'No task', recentTasks: 'Recently used', workDays: 'work days', overloadDays: 'overload days (> {h} h)', overloadDaysTitle: 'Days with more than {h} hours in total (BENTROK in the workbook).', multiDays: 'multi-activity days', multiDaysTitle: 'Days on more than one project/activity, {h} hours or less in total.', highLoad: 'High load', highLoadTitle: 'Hours this month are more than 1.25 x the average of everyone.', manDay: 'man-day', manDayTitle: 'Man-day = hours / {h}', perWorkType: 'Per work type', colType: 'Work type', colPic: 'PIC', colPeriod: 'First – last', colStatus: 'Status', statusDone: 'Done', statusRunning: 'In progress', statusNotStarted: 'Not started', unassignedHours: '{h} h without a task', unassignedHoursTitle: 'Hours on this project not assigned to any task.', holidayNational: 'Public holiday', holidayCutiBersama: 'Cuti bersama', holidayNote: 'You can still log hours if you worked today.', holidayWorkDays: 'days worked on a holiday', holidayWorkDaysTitle: 'Public holidays (or cuti bersama) with hours logged. The hours count as normal; check overtime in attendance.', holidaySettings: 'Holidays', cutiBersamaWorkday: 'Count cuti bersama as workdays', cutiBersamaWorkdayDesc: 'OFF: cuti bersama is a day off (default). ON: cuti bersama is a normal workday. Public holidays are always days off. Hours logged on a holiday always count.', holidaysSynced: '{n} holidays in {y} from attendance, synced automatically.', holidaysNone: 'No holidays from attendance yet. Run supabase/attendance/weave-holidays.sql (attendance) and schema-v13-holidays.sql (Weave).', archived: 'archived', optional: 'optional', required: 'required', needTask: 'Pick at least one task for project {project}.', exportLogHarian: 'Log Harian', exportLogHarianTitle: 'Export for the Log Harian sheet (Automation workbook)', logHarianDone: '{n} Log Harian rows exported. Copy A2:H from the Log Harian sheet and paste (Paste Values) into Log Harian A6.', logHarianUnmapped: '{n} rows of hours without a work type are in the Belum dipetakan sheet.', logHarianTooMany: '{n} rows, more than the {max} rows Log Harian holds. Pick a shorter period.', logHarianNoDivision: 'Nobody has the Automation division yet.',
     progressReview: 'Progress approval', pendingCount: 'pending', progressReviewNote: 'Progress engineers proposed while logging hours. Only approved progress counts.', approveAll: 'Approve all', approve: 'Approve', reject: 'Reject', rejectReason: 'Reason for rejecting (optional):', reviewApproved: '{n} progress approved.', reviewRejected: '{n} progress rejected.',
     tasksTitle: 'Tasks', tasksNote: 'Task list per discipline. Engineers pick a task when logging hours and propose its progress; progress you set here is approved right away.', showArchived: 'Show archived', noTasksYet: 'no tasks yet', addDeliverable: 'Deliverable', addTask: 'Add task', editTask: 'Edit task', wbs: 'No.', taskName: 'Name', docType: 'Document', weight: 'Weight', weightEqual: 'equal', moveUp: 'Move up', moveDown: 'Move down', archive: 'Archive', restore: 'Restore', deleteTaskConfirm: 'Delete {name}?',
     tasksWorked: 'Tasks worked on', addTaskToEntry: '+ Pick a task…', addAnotherTask: '+ Add another task…', removeTask: 'Remove task', taskHours: 'Task hours',
@@ -291,7 +292,10 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [authMode, setAuthMode] = useState<'in' | 'up'>('in');
-  const [adminSettings, setAdminSettings] = useState<AdminSettings>({ allow_signup: true, login_domain: 'company.com', use_domain_login: true, login_method: 'both', maintenance_mode: false, main_domain: '' });
+  const [adminSettings, setAdminSettings] = useState<AdminSettings>({ allow_signup: true, login_domain: 'company.com', use_domain_login: true, login_method: 'both', maintenance_mode: false, main_domain: '', cuti_bersama_workday: false });
+  // Public holidays (schema v13, synced from attendance). Information only; empty before v13.
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
+  const offDays = useMemo(() => daysOff(holidays, adminSettings.cuti_bersama_workday), [holidays, adminSettings.cuti_bersama_workday]);
   const [adminMode, setAdminMode] = useState<'user' | 'admin'>('user');
   const tasksApi = useProjectTasks(profile?.id ?? null, profile?.role === 'admin' || Boolean(profile?.dev_access), t);
 
@@ -360,6 +364,7 @@ export default function Home() {
           login_method: (['password', 'microsoft', 'both'].includes(data.login_method) ? data.login_method : 'both') as LoginMethod,
           maintenance_mode: data.maintenance_mode === 'true',
           main_domain: data.main_domain || '',
+          cuti_bersama_workday: data.cuti_bersama_workday === 'true',
         });
       }
     } catch {} finally {
@@ -411,10 +416,11 @@ export default function Home() {
       if (!withManual.error) return withManual;
       return allPages(LOG_COLUMNS);
     };
-    const [{ data: allProjects }, { data: logs }, { data: allUsers }] = await Promise.all([
+    const [{ data: allProjects }, { data: logs }, { data: allUsers }, { data: holidayRows }] = await Promise.all([
       supabase.from('projects').select('id,project_code,name,company,description,is_active,inactive_from').order('created_at', { ascending: false }),
       loadLogs(),
-      (effectiveRole === 'admin' || Boolean((own as any).dev_access)) ? supabase.from('profiles').select('id,full_name,role,dev_access,dev_role').order('full_name') : Promise.resolve({ data: [] })
+      (effectiveRole === 'admin' || Boolean((own as any).dev_access)) ? supabase.from('profiles').select('id,full_name,role,dev_access,dev_role').order('full_name') : Promise.resolve({ data: [] }),
+      supabase.from('holidays').select('day,name,cuti_bersama').order('day'), // an error before schema v13 just means no holidays
     ]);
 
     // For admin, enrich users with emails
@@ -438,6 +444,7 @@ export default function Home() {
     }
 
     setProjects((allProjects || []) as Project[]);
+    setHolidays((holidayRows ?? []) as Holiday[]);
     setWorkLogs(normalizeLogs(logs));
     setLogsLoaded(true);
     setUsers(enrichedUsers);
@@ -602,6 +609,13 @@ export default function Home() {
     });
     const body = await res.json();
     if (!res.ok) showAlert(body.error || 'Error'); else load();
+  }
+
+  async function saveCutiBersama(next: boolean) {
+    const { error } = await supabase.from('admin_settings').upsert({ key: 'cuti_bersama_workday', value: String(next), updated_at: new Date().toISOString() }, { onConflict: 'key' });
+    if (error) { showAlert(error.message); return; }
+    setAdminSettings(prev => ({ ...prev, cuti_bersama_workday: next }));
+    showStatus(t.settingsSaved);
   }
 
   async function saveSettings(settings: Partial<AdminSettings>) {
@@ -795,12 +809,12 @@ export default function Home() {
           checkHoursDetail={checkHoursDetail} setCheckHoursDetail={setCheckHoursDetail}
           showAdminLogs={showAdminLogs} setShowAdminLogs={setShowAdminLogs}
           showAdminSettings={showAdminSettings} setShowAdminSettings={setShowAdminSettings}
-          adminSettings={adminSettings} onSaveSettings={saveSettings}
+          adminSettings={adminSettings} onSaveSettings={saveSettings} holidays={holidays} offDays={offDays} onSaveCutiBersama={saveCutiBersama}
           currentProfile={profile} tasksApi={tasksApi}
         />
       ) : (
         <UserView t={t} lang={lang} profile={profile} projects={visibleProjects} workLogs={workLogs.filter(w => w.user_id === profile.id)} logsLoaded={logsLoaded} hasV4Schema={hasV4Schema}
-          tasksApi={tasksApi} onDayChanged={(date, rows) => applyDay(profile.id, date, rows)} />
+          tasksApi={tasksApi} holidays={holidays} offDays={offDays} onDayChanged={(date, rows) => applyDay(profile.id, date, rows)} />
       )}
 
       {changePassOpen && <ChangePasswordModal t={t} lang={lang} onClose={() => setChangePassOpen(false)} />}
@@ -1051,8 +1065,9 @@ function formatCardDate(dateStr: string, lang: Lang): string {
   return formatted;
 }
 
-function UserView({ t, lang, profile, projects, workLogs, logsLoaded, hasV4Schema, tasksApi, onDayChanged }: {
-  t: any; lang: Lang; profile: Profile; projects: Project[]; workLogs: WorkLog[]; logsLoaded: boolean; hasV4Schema: boolean; tasksApi: TasksApi; onDayChanged: (date: string, rows: WorkLog[]) => void;
+function UserView({ t, lang, profile, projects, workLogs, logsLoaded, hasV4Schema, tasksApi, holidays, offDays, onDayChanged }: {
+  t: any; lang: Lang; profile: Profile; projects: Project[]; workLogs: WorkLog[]; logsLoaded: boolean; hasV4Schema: boolean; tasksApi: TasksApi;
+  holidays: Holiday[]; offDays: Set<string>; onDayChanged: (date: string, rows: WorkLog[]) => void;
 }) {
   const days = getLast45Days();
   const logsByDate = useMemo(() => {
@@ -1167,7 +1182,8 @@ function UserView({ t, lang, profile, projects, workLogs, logsLoaded, hasV4Schem
   }
 
   // Promote reporting the previous working day, but only while it is still empty.
-  const prevDay = previousWorkday(todayStr());
+  const prevDay = previousWorkday(todayStr(), offDays);
+  const selectedHoliday = holidayOn(holidays, selectedDate);
   const prevDayOpen = days.includes(prevDay) && !logsByDate[prevDay] && selectedDate !== prevDay;
   const prevDayName = (() => {
     const y = new Date(`${todayStr()}T00:00:00Z`); y.setUTCDate(y.getUTCDate() - 1);
@@ -1246,6 +1262,10 @@ function UserView({ t, lang, profile, projects, workLogs, logsLoaded, hasV4Schem
                 </button>
               )}
               {logsByDate[selectedDate] && <p className="worklog-hint">{t.replaceHint}</p>}
+              {selectedHoliday && (
+                <p className="holiday-note"><CalendarDays size={13} aria-hidden />
+                  <span><strong>{selectedHoliday.cuti_bersama ? t.holidayCutiBersama : t.holidayNational}:</strong> {selectedHoliday.name}. {t.holidayNote}</span></p>
+              )}
             </div>
 
             <AttendanceBar t={t} state={attendanceState} isLeaveMode={isLeaveMode} onRefresh={reloadAttendance} refreshing={attendanceRefreshing}
@@ -1329,6 +1349,7 @@ function UserView({ t, lang, profile, projects, workLogs, logsLoaded, hasV4Schem
                 <div key={date} className={`worklog-card${date === todayStr() ? ' is-today' : ''}`}>
                   <div className="worklog-card-top">
                     <strong className="worklog-card-title">{formatCardDate(date, lang)}</strong>
+                    {(() => { const h = holidayOn(holidays, date); return h && <span className="holiday-tag" title={h.name}>{h.cuti_bersama ? t.holidayCutiBersama : t.holidayNational}</span>; })()}
                     {day.isLeave
                       ? <span className="badge-leave">{t.leaveDay}{day.leaveNote ? ` · ${day.leaveNote}` : ''}</span>
                       : hasManual
@@ -1411,7 +1432,7 @@ function AdminView({
   onAddUser, onEditUser, onDeleteUser, onUpdateRole,
   showCheckHours, setShowCheckHours, checkHoursDetail, setCheckHoursDetail,
   showAdminLogs, setShowAdminLogs, showAdminSettings, setShowAdminSettings,
-  adminSettings, onSaveSettings, currentProfile, tasksApi,
+  adminSettings, onSaveSettings, currentProfile, tasksApi, holidays, offDays, onSaveCutiBersama,
 }: any) {
   const tasks: TasksApi = tasksApi;
   const [tasksProjectId, setTasksProjectId] = useState<string | null>(null);
@@ -1459,6 +1480,7 @@ function AdminView({
     return arr;
   }, []);
 
+  const lowLimit = lowHoursLimit(last7Days, offDays); // holidays lower the 25 h expected in 7 days
   const lowHoursUsers = useMemo(() => {
     const normalUsers = users.filter((u: Profile) => !u.dev_access && !isDeveloperEmail(u.email));
     return normalUsers.map((u: Profile) => {
@@ -1466,14 +1488,14 @@ function AdminView({
       const workHours = userLogs.filter((w: WorkLog) => !w.is_leave).reduce((s: number, w: WorkLog) => s + (w.hours || 0), 0);
       const hasCuti = userLogs.some((w: WorkLog) => w.is_leave);
       return { user: u, hours: workHours, hasCuti };
-    }).filter((x: any) => x.hours < 25);
-  }, [users, workLogs, last7Days]);
+    }).filter((x: any) => x.hours < lowLimit);
+  }, [users, workLogs, last7Days, lowLimit]);
 
   const visibleEmployeeUsers = users.filter((u: Profile) => !(u.email && isProtectedDomain(u.email)) && (!isDeveloperEmail(u.email) || Boolean(u.dev_access)));
 
   return (
     <div className="admin-view">
-      <HoursHero t={t} lang={lang} logs={workLogs} totalHours={totalHours} projectCount={projects.length} peopleCount={visibleEmployeeUsers.length} tasks={tasks.enabled ? tasks.tasks : undefined} />
+      <HoursHero t={t} lang={lang} logs={workLogs} totalHours={totalHours} projectCount={projects.length} peopleCount={visibleEmployeeUsers.length} tasks={tasks.enabled ? tasks.tasks : undefined} offDays={offDays} />
 
       {/* Records */}
       <div className="admin-section records-section">
@@ -1497,7 +1519,7 @@ function AdminView({
         {showCheckHours && (
           <div className="check-hours-panel">
             <div className="check-hours-header">
-              <span><AlertCircle size={14} /> {t.lowHours}</span>
+              <span><AlertCircle size={14} /> {t.lowHours.replace('{h}', String(lowLimit))}</span>
             </div>
             {lowHoursUsers.length === 0 ? (
               <p className="no-low-hours">{lang === 'id' ? 'Semua karyawan sudah memenuhi jam kerja.' : 'All employees meet the hour requirement.'}</p>
@@ -1581,6 +1603,7 @@ function AdminView({
         {showAdminLogs && (
           <AdminLogsPanel t={t} lang={lang} />
         )}
+        <HolidaySettings t={t} holidays={holidays} value={adminSettings.cuti_bersama_workday} onChange={onSaveCutiBersama} />
         {!showAdminSettings && !showAdminLogs && (
           <p style={{ color: 'var(--muted)', fontSize: 12, margin: 0 }}>
             {lang === 'id'
@@ -1594,6 +1617,25 @@ function AdminView({
 }
 
 // ─── Admin Settings Panel ─────────────────────────────────────────────────────
+// Admin: the cuti bersama rule, and whether the attendance sync has brought holidays in.
+function HolidaySettings({ t, holidays, value, onChange }: { t: any; holidays: Holiday[]; value: boolean; onChange: (v: boolean) => void }) {
+  const year = todayStr().slice(0, 4);
+  const thisYear = holidays.filter(h => h.day.startsWith(year)).length;
+  return (
+    <div className="holiday-settings">
+      <div>
+        <div className="holiday-settings-title"><CalendarDays size={14} aria-hidden /> {t.holidaySettings}</div>
+        <div className="holiday-settings-desc">{holidays.length ? t.holidaysSynced.replace('{n}', String(thisYear)).replace('{y}', year) : t.holidaysNone}</div>
+        <div className="holiday-settings-desc"><strong>{t.cutiBersamaWorkday}.</strong> {t.cutiBersamaWorkdayDesc}</div>
+      </div>
+      <button type="button" role="switch" aria-checked={value} aria-label={t.cutiBersamaWorkday}
+        className={`btn-action ${value ? 'activate' : 'deactivate'}`} onClick={() => onChange(!value)}>
+        {value ? <><ToggleRight size={16} /> ON</> : <><ToggleLeft size={16} /> OFF</>}
+      </button>
+    </div>
+  );
+}
+
 function AdminSettingsPanel({ t, lang, adminSettings, onSave }: any) {
   const [domain, setDomain] = useState(adminSettings.login_domain);
   const [allowSignup, setAllowSignup] = useState(adminSettings.allow_signup);

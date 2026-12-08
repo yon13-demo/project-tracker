@@ -1413,3 +1413,14 @@ a.list-link:hover { color: var(--brand); text-decoration: underline; text-underl
 .hero-dash-link { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); color: var(--brand); font-size: 13px; font-weight: 600; text-decoration: none; }
 .hero-dash-link:hover { border-color: var(--brand-border); }
 :root[data-theme="dark"] .hero-dash-link { color: #a5b4fc; }
+
+/* Public holidays (schema v13): information only, never blocks logging. */
+.holiday-note { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--warn-soft); color: var(--ink); font-size: 12px; line-height: 1.4; }
+.holiday-note svg { flex-shrink: 0; margin-top: 2px; color: var(--warn); }
+.holiday-tag { margin-left: auto; margin-right: 6px; padding: 2px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.pload .pload-holiday { border-style: dashed; }
+.holiday-settings { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 12px 0 4px; }
+.holiday-settings > div { flex: 1; min-width: 0; }
+.holiday-settings-title { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; }
+.holiday-settings-desc { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.holiday-settings .btn-action { min-width: 80px; font-weight: 600; flex-shrink: 0; }
