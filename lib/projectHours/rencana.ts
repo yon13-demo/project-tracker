@@ -9,6 +9,7 @@ export type ConstraintType = 'asap' | 'alap' | 'snet' | 'snlt' | 'fnet' | 'fnlt'
 export type PlanTask = {
   task_id: string; type_slot: number; start: string | null; finish: string | null; duration_days: number | null; allocated_hours: number;
   mode?: 'auto' | 'manual'; constraint_type?: ConstraintType; constraint_date?: string | null; name?: string; progress?: number;
+  segments?: { start: string; finish: string }[];   // v22: the parts of a split type (two or more)
 };
 export type PlanLink = { id: number; from_slot: number; to_slot: number; from_task?: string; to_task?: string; type: 'FS' | 'SS' | 'FF' | 'SF'; lag_days: number; active: boolean };
 export type PlanBaseline = { tasks: { task_id: string; type_slot: number; start: string | null; finish: string | null; hours?: number }[]; taken_at: string; count?: number };
@@ -30,6 +31,7 @@ export type GanttRow = {
   kind: RowKind | 'project'; pic: string; health: string; project: string; slot: number | null;
   hours: string; finish: string | null; source: 'plan' | 'mpp' | null;
   task_id?: string; project_id?: string;
+  segments?: { start: string; finish: string }[];   // a split type's parts (inclusive days); the bar is their envelope
   alloc?: number; actual?: number;   // hours, for the lane totals
   assigned?: string[];               // profile ids of the people planned on it (ph_plan_people), sorted
   anchor?: string;   // a plan row with no predecessor keeps its start: held by an SNET on that date that is not saved
@@ -81,6 +83,7 @@ export function buildGantt(data: PhData, plans: Record<string, PlanGet | undefin
         row.task_id = pt.task_id;
         row.assigned = (plan!.people ?? []).filter(x => x.task_id === pt.task_id).map(x => x.profile_id).sort();
         row.project_id = p.project_id!;
+        if ((pt.segments?.length ?? 0) >= 2) row.segments = pt.segments!.map(x => ({ start: String(x.start).slice(0, 10), finish: String(x.finish).slice(0, 10) }));
         const ct = pt.constraint_type ?? 'asap';
         if (ct !== 'asap' && pt.constraint_date) { row.constraint_type = ct; row.constraint_date = pt.constraint_date; }
         else if (ct === 'asap' && dated && !incoming.has(t.slot)) { row.constraint_type = 'snet'; row.constraint_date = start!; row.anchor = start!; }
@@ -126,10 +129,10 @@ export function isoDay(d: unknown): string | null {
 export const lastDay = (end: unknown) => { const e = isoDay(end); return e ? addDays(e, -1) : null; };
 
 export type TaskChange = { task_id: string; start?: string | null; finish?: string | null; constraint_type?: ConstraintType; constraint_date?: string | null; people?: string[];
-  allocated_hours?: number };
+  allocated_hours?: number; segments?: { start: string; finish: string }[] };
 export type LinkChange = { from_task: string; to_task: string; type?: 'FS' | 'SS' | 'FF' | 'SF'; lag_days?: number; remove?: true };
 export type ProjectChanges = { project_id: string; project: string; tasks: TaskChange[]; links: LinkChange[];
-  moved: number; people: number; hours: number; finishBefore: string | null; finishAfter: string | null };
+  moved: number; people: number; hours: number; parts: number; finishBefore: string | null; finishAfter: string | null };
 
 // What a row's constraint means for the database: the load-time anchor is not a real constraint.
 function savedConstraint(r: Pick<GanttRow, 'constraint_type' | 'constraint_date' | 'anchor'>): { type: ConstraintType; date: string | null } {
@@ -145,7 +148,7 @@ export function planDiff(before: { rows: GanttRow[]; links: GanttLink[] }, after
   const taskOf = new Map(before.rows.filter(r => r.task_id).map(r => [String(r.id), r]));
   const out = new Map<string, ProjectChanges>();
   const get = (r: GanttRow) => {
-    if (!out.has(r.project_id!)) out.set(r.project_id!, { project_id: r.project_id!, project: r.project, tasks: [], links: [], moved: 0, people: 0, hours: 0, finishBefore: null, finishAfter: null });
+    if (!out.has(r.project_id!)) out.set(r.project_id!, { project_id: r.project_id!, project: r.project, tasks: [], links: [], moved: 0, people: 0, hours: 0, parts: 0, finishBefore: null, finishAfter: null });
     return out.get(r.project_id!)!;
   };
   for (const b of before.rows) {
@@ -162,7 +165,11 @@ export function planDiff(before: { rows: GanttRow[]; links: GanttLink[] }, after
     if (p0 !== p1) ch.people = [...(a.assigned ?? [])].sort();
     // Allocated hours, changed in the task editor (saved by ph_plan_set_task since v15).
     if (Math.abs(Number(b.alloc ?? 0) - Number(a.alloc ?? 0)) > 1e-9) ch.allocated_hours = Number(a.alloc ?? 0);
-    if (Object.keys(ch).length > 1) { const pc = get(b); pc.tasks.push(ch); if ('start' in ch) pc.moved++; if (ch.people) pc.people++; if ('allocated_hours' in ch) pc.hours++; }
+    // A split type's parts (v22). Its dates always go with its parts: dates alone make it one bar again on the server.
+    const g0 = JSON.stringify(b.segments ?? []), g1 = JSON.stringify(a.segments ?? []);
+    if (g0 !== g1) ch.segments = a.segments ?? [];
+    else if ((a.segments?.length ?? 0) >= 2 && 'start' in ch) ch.segments = a.segments;
+    if (Object.keys(ch).length > 1) { const pc = get(b); pc.tasks.push(ch); if ('start' in ch) pc.moved++; if (ch.people) pc.people++; if ('allocated_hours' in ch) pc.hours++; if (g0 !== g1) pc.parts++; }
   }
   const key = (l: GanttLink) => `${l.source}>${l.target}`;
   const l0 = new Map(before.links.map(l => [key(l), l])), l1 = new Map(after.links.map(l => [key(l), l]));

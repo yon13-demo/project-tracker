@@ -6,12 +6,15 @@
 // "Terapkan" puts the change on the chart (unsaved, with the usual preview); Simpan above the chart saves it. Signals are
 // separate: they are saved at once (ph_plan_signal_set / _clear, v21).
 // With "Durasi ikut PIC" on (#17, effort-driven): more PICs → shorter, fewer → longer, more hours → longer, from the
-// start; a finish typed by hand wins.
+// start; a finish typed by hand wins. "Bagian & jeda" (#18, v22): a type paused and continued later; the work stays, a
+// pause pushes the finish on.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Lock, Pause, X } from 'lucide-react';
 import { fmtDate } from '@/lib/projectHours/explorer';
 import { isoDay, lastDay } from '@/lib/projectHours/rencana';
-import { addWorkdays, effortDays, workdayList, type Loads } from '@/lib/projectHours/rencanaLoad';
+import { effortDays, type Loads } from '@/lib/projectHours/rencanaLoad';
+import { cutAt, moveTo, pausesOf, removePause, resizeTo, withTotalDays, workDaysOf, type Seg } from '@/lib/projectHours/rencanaSplit';
 
 export type Signal = { id: number; task_id: string; kind: string; note: string; set_by?: string | null; set_at?: string };
 export const SIGNAL_LABEL: Record<string, string> = {
@@ -28,7 +31,7 @@ const local = (iso: string) => new Date(`${iso}T00:00:00`);
 type Task = {
   id: string | number; text: string; project: string; slot?: number; task_id?: string; start_date?: Date; end_date?: Date; duration?: number;
   alloc?: number; actual?: number; assigned?: string[]; constraint_type?: string; constraint_date?: Date; deadline?: Date; kind?: string;
-  unscheduled?: boolean; source?: string | null; anchor?: string;
+  unscheduled?: boolean; source?: string | null; anchor?: string; segments?: Seg[];
 };
 type GanttLike = { calculateDuration: (o: { start_date: Date; end_date: Date; task?: unknown }) => number };
 type Props = {
@@ -46,14 +49,17 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
   const planned = !!t.task_id && t.source === 'plan';
   const edit = canPlan && planned;
   const origStart = isoDay(t.start_date) ?? '', origFinish = lastDay(t.end_date) ?? '';
+  const origSegs = useMemo(() => (t.segments?.length ?? 0) >= 2 ? t.segments! : [], [t]);
   const origPeople = useMemo(() => [...(t.assigned ?? [])].sort(), [t]);
   const origAlloc = Number(t.alloc ?? 0);
-  const origDays = origStart && origFinish ? workdayList(origStart, origFinish, wpw, holidays).length : 0;
+  const origDays = origStart && origFinish ? workDaysOf(origStart, origFinish, origSegs, wpw, holidays).length : 0;
   const deadlineDay = t.deadline ? lastDay(t.deadline) : null;
 
-  const [start, setStart] = useState(origStart);
-  const [finish, setFinish] = useState(origFinish);
+  // The schedule as the planner shapes it (start, finish, parts); effort-driven works on top of it.
+  const [base, setBase] = useState<{ start: string; finish: string; segs: Seg[] }>({ start: origStart, finish: origFinish, segs: origSegs });
   const [finishTyped, setFinishTyped] = useState(false);
+  const [pauseAt, setPauseAt] = useState('');
+  const [pauseDays, setPauseDays] = useState('5');
   const [alloc, setAlloc] = useState(String(origAlloc));
   const [people, setPeople] = useState<string[]>(origPeople);
   const lockedNow = t.constraint_type === 'fnlt' && !!t.deadline && isoDay(t.constraint_date) === isoDay(t.deadline);
@@ -73,15 +79,16 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
     return () => window.removeEventListener('keydown', k);
   }, [onCancel]);
 
-  // Effort-driven: the finish follows the PICs and the hours, until a finish is typed by hand.
-  const effortFinish = useMemo(() => {
-    if (!effortOn || finishTyped || !start || !origDays) return null;
+  // Effort-driven: the length follows the PICs and the hours, until a finish is typed by hand.
+  const plan = useMemo(() => {
+    if (!effortOn || finishTyped || !base.start || !origDays) return base;
     const n = effortDays(origDays, origPeople.length, people.length, origAlloc, Number(alloc) || 0);
-    return addWorkdays(start, n, wpw, holidays);
-  }, [effortOn, finishTyped, start, origDays, origPeople.length, people.length, origAlloc, alloc, wpw, holidays]);
-  const fin = effortFinish ?? finish;
-  const days = start && fin && fin >= start ? workdayList(start, fin, wpw, holidays).length : 0;
+    return n === workDaysOf(base.start, base.finish, base.segs, wpw, holidays).length ? base : withTotalDays(base.start, base.finish, base.segs, n, wpw, holidays);
+  }, [effortOn, finishTyped, base, origDays, origPeople.length, people.length, origAlloc, alloc, wpw, holidays]);
+  const start = plan.start, fin = plan.finish;
+  const days = start && fin && fin >= start ? workDaysOf(start, fin, plan.segs, wpw, holidays).length : 0;
   const perPerson = people.length && days ? (Number(alloc) || 0) / people.length / days : 0;
+  const pauses = pausesOf(plan.segs);
 
   // A person's highest planned day inside this window, without this type (what they already carry).
   const busyIn = (pid: string) => {
@@ -93,11 +100,15 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
     return p;
   };
   const toggle = (pid: string) => setPeople(ps => (ps.includes(pid) ? ps.filter(x => x !== pid) : [...ps, pid].sort()));
-  const moveStart = (v: string) => {
-    // the same number of working days from the new start
-    if (v && start && fin && !effortFinish) setFinish(addWorkdays(v, days || 1, wpw, holidays));
-    setStart(v);
+  // A new start moves the whole type (its parts too); a new finish trims or extends the last part.
+  const moveStart = (v: string) => { if (v && start && fin) setBase(moveTo(start, fin, plan.segs, v, wpw, holidays)); };
+  const moveFinish = (v: string) => { if (v && start && fin && v >= start) { setBase(resizeTo(start, fin, plan.segs, v, wpw, holidays)); setFinishTyped(true); } };
+  const addPause = () => {
+    const r = pauseAt ? cutAt(start, fin, plan.segs, pauseAt, Math.max(1, Math.round(Number(pauseDays) || 0)), wpw, holidays) : null;
+    if (!r) { setErr('Jeda harus mulai di dalam bar, setelah hari pertamanya, dan lamanya minimal 1 hari kerja.'); return; }
+    setErr(null); setBase(r); setFinishTyped(true); setPauseAt('');
   };
+  const dropPause = (i: number) => { const r = removePause(plan.segs, i, wpw, holidays); if (r) { setBase(r); setFinishTyped(true); } };
 
   function apply() {
     if (!start || !fin || fin < start) { setErr('Tanggal selesai harus sama dengan atau setelah tanggal mulai.'); return; }
@@ -109,6 +120,7 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
     if (!lock && !['asap', 'alap'].includes(ctype) && !cdate) { setErr('Constraint ini perlu tanggal.'); return; }
     onSave?.({
       start_date: s, end_date: e, duration: gantt ? gantt.calculateDuration({ start_date: s, end_date: e, task: t }) : days,
+      segments: plan.segs.length >= 2 ? plan.segs : undefined,
       alloc: a, hours: `${Math.round(Number(t.actual ?? 0))} / ${Math.round(a)} h`, assigned: people,
       // a type that only had its start anchored keeps that anchor unless a constraint was chosen
       constraint_type: ct === 'asap' && anchorOnly ? 'snet' : ct, constraint_date: ct === 'asap' && anchorOnly ? local(t.anchor!) : cd,
@@ -120,11 +132,12 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
   }
   async function clearSignal(id: number) { setBusy(true); setErr(await onSignalClear(id)); setBusy(false); }
 
-  const effortNote = effortFinish && effortFinish !== origFinish
+  const effortNote = plan !== base && fin !== base.finish
     ? `${people.length} PIC${Number(alloc) !== origAlloc ? `, ${nf.format(Number(alloc) || 0)} j` : ''} → ${days} hari kerja (dari ${origDays})` : null;
 
-  return (
-    <div className="ph-te-back" onMouseDown={e => { if (e.target === e.currentTarget) onCancel?.(); }}>
+  // On <body>: the chart's box may be hidden (the PERT view opens the editor too).
+  return createPortal(
+    <div className="ph-te-back ph" onMouseDown={e => { if (e.target === e.currentTarget) onCancel?.(); }}>
       <section className="ph-te" role="dialog" aria-modal="true" aria-labelledby="ph-te-title">
         <header className="ph-te-head">
           <div>
@@ -138,7 +151,7 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
 
         <div className="ph-te-grid">
           <label>Mulai<input ref={first} type="date" value={start} disabled={!edit} onChange={e => moveStart(e.target.value)} /></label>
-          <label>Selesai<input type="date" value={fin} min={start} disabled={!edit} onChange={e => { setFinish(e.target.value); setFinishTyped(true); }} /></label>
+          <label>Selesai<input type="date" value={fin} min={start} disabled={!edit} onChange={e => moveFinish(e.target.value)} /></label>
           <label>Jam alokasi<input type="number" min={0} step={1} value={alloc} disabled={!edit} onChange={e => setAlloc(e.target.value)} /></label>
           <div className="ph-te-fact"><span>Durasi</span><b>{days} hari kerja</b>
             <small>{people.length ? `≈ ${nf.format(perPerson)} j/hari per orang` : 'belum ada PIC'} · tercatat {nf.format(Number(t.actual ?? 0))} j</small></div>
@@ -160,6 +173,31 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
             })}
           </div>
         </div>
+
+        {planned && (
+          <div className="ph-te-sec">
+            <h3>Bagian &amp; jeda <small>jam kerja tetap; jeda menggeser selesai</small></h3>
+            {plan.segs.length >= 2 ? (
+              <ol className="ph-te-parts">
+                {plan.segs.map((g, i) => (
+                  <li key={`${g.start}-${i}`}>
+                    <span><b>Bagian {i + 1}</b> {fmtDate(g.start)} – {fmtDate(g.finish)}</span>
+                    {i < pauses.length && <span className="pause"><Pause size={12} aria-hidden="true" />jeda {fmtDate(pauses[i].start)} – {fmtDate(pauses[i].finish)}
+                      {edit && <button className="ph-chip" onClick={() => dropPause(i)}>Hapus jeda</button>}</span>}
+                  </li>
+                ))}
+              </ol>
+            ) : <p className="ph-muted">Satu bagian, tanpa jeda.</p>}
+            {edit && (
+              <div className="ph-te-addsig">
+                <label className="inline">Jeda mulai<input type="date" value={pauseAt} min={start} max={fin} onChange={e => setPauseAt(e.target.value)} /></label>
+                <label className="inline">selama<input type="number" min={1} max={120} value={pauseDays} onChange={e => setPauseDays(e.target.value)} style={{ width: 76 }} /></label>
+                <span className="ph-muted">hari kerja</span>
+                <button className="ph-chip" disabled={!pauseAt} onClick={addPause}><Pause size={13} />Tambah jeda</button>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="ph-te-sec">
           <h3>Jadwal</h3>
@@ -204,6 +242,5 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
           {edit && <button className="ph-btn ph-btn-primary ph-btn-sm" onClick={apply}>Terapkan ke Gantt</button>}
         </footer>
       </section>
-    </div>
-  );
+    </div>, document.body);
 }

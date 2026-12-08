@@ -4,7 +4,8 @@
 // the bottlenecks. Pure, so the panel, the team list and the tests share it.
 
 export type LoadPerson = { id: string; share: number | null };
-export type LoadItem = { id: string; project: string; text: string; start: string; finish: string; alloc: number; people: LoadPerson[] };
+export type LoadItem = { id: string; project: string; text: string; start: string; finish: string; alloc: number; people: LoadPerson[];
+  segments?: { start: string; finish: string }[] };   // a split type: only its parts are worked
 export type DayLoad = { hours: number; items: { id: string; hours: number }[] };
 export type Loads = Map<string, Map<string, DayLoad>>;   // person → ISO day → load
 export type Bottleneck = { person: string; start: string; end: string; days: number; peak: number; items: string[] };
@@ -15,6 +16,11 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 export function isWorkday(iso: string, wpw: number, holidays: Set<string>): boolean {
   const wd = new Date(`${iso}T00:00:00Z`).getUTCDay();   // 0 = Sunday
   return (wd === 0 ? 7 : wd) <= wpw && !holidays.has(iso);
+}
+
+// The working days a type is worked: its parts when it is split (v22), else the whole bar.
+export function workedDays(it: { start: string; finish: string; segments?: { start: string; finish: string }[] }, wpw: number, holidays: Set<string>): string[] {
+  return it.segments && it.segments.length >= 2 ? it.segments.flatMap(s => workdayList(s.start, s.finish, wpw, holidays)) : workdayList(it.start, it.finish, wpw, holidays);
 }
 
 export function workdayList(start: string, finish: string, wpw: number, holidays: Set<string>): string[] {
@@ -35,7 +41,7 @@ export function personLoads(items: LoadItem[], wpw: number, holidays: Set<string
   const out: Loads = new Map();
   for (const it of items) {
     if (!it.people.length || !(it.alloc > 0) || !it.start || !it.finish || it.finish < it.start) continue;
-    const days = workdayList(it.start, it.finish, wpw, holidays);
+    const days = workedDays(it, wpw, holidays);
     if (!days.length) continue;
     for (const [pid, part] of shareOf(it.people)) {
       const perDay = (it.alloc * part) / days.length;
@@ -136,11 +142,11 @@ export function weeksBetween(from: string, to: string): string[] {
   for (let w = weekOf(from); w <= to; w = addDays(w, 7)) out.push(w);
   return out;
 }
-export function plannedCurve(items: { start: string; finish: string; alloc: number }[], weeks: string[], wpw: number, holidays: Set<string>): number[] {
+export function plannedCurve(items: { start: string; finish: string; alloc: number; segments?: { start: string; finish: string }[] }[], weeks: string[], wpw: number, holidays: Set<string>): number[] {
   const perDay = new Map<string, number>();
   for (const it of items) {
     if (!(it.alloc > 0) || !it.start || !it.finish || it.finish < it.start) continue;
-    const days = workdayList(it.start, it.finish, wpw, holidays);
+    const days = workedDays(it, wpw, holidays);
     for (const d of days) perDay.set(d, (perDay.get(d) ?? 0) + it.alloc / days.length);
   }
   const sorted = [...perDay].sort(([a], [b]) => (a < b ? -1 : 1));

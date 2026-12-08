@@ -82,3 +82,13 @@ describe('S-curve: the planned line', () => {
     expect(plannedCurve(items, ['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21'], 5, new Set())).toEqual([0, 20, 60, 60]);
   });
 });
+
+describe('split types: hours only on the parts', () => {
+  it('a 40 h type in two parts of 3 and 2 working days: 8 h on each worked day, nothing in the pause', () => {
+    const l = personLoads([item({ start: '2026-12-07', finish: '2026-12-15', people: [{ id: 'p', share: null }],
+      segments: [{ start: '2026-12-07', finish: '2026-12-09' }, { start: '2026-12-14', finish: '2026-12-15' }] })], 5, none);
+    expect(l.get('p')!.get('2026-12-07')!.hours).toBe(8);
+    expect(l.get('p')!.has('2026-12-10')).toBe(false);
+    expect(cellLoad(l, 'p', '2026-12-07', '2026-12-16').hours).toBe(40);
+  });
+});

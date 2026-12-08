@@ -9,16 +9,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactGantt, { useWorkTime, useZoom, type BatchChanges, type ReactGanttRef } from '@dhx/trial-react-gantt';
 import '@dhx/trial-react-gantt/dist/react-gantt.css';
-import { AlertTriangle, Flag, Maximize2, Redo2, RotateCcw, Save, Search, Undo2, Users } from 'lucide-react';
+import { AlertTriangle, Flag, Maximize2, Redo2, RotateCcw, Save, Scissors, Search, Undo2, Users } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { fmtDate, type PhData } from '@/lib/projectHours/explorer';
 import { buildGantt, isoDay, laneOf, lastDay, planDiff, workdaysBetween, type GanttLink, type GanttRow, type PlanGet, type TeamMember } from '@/lib/projectHours/rencana';
 import { deadlineStatus, fitLevel, progressDate, shownIds } from '@/lib/projectHours/rencanaView';
-import { addWorkdays, bottlenecks, capacity, cellLoad, effortDays, isWorkday, peak, personLoads, workdayList, type LoadItem, type Loads } from '@/lib/projectHours/rencanaLoad';
+import { bottlenecks, capacity, cellLoad, effortDays, isWorkday, peak, personLoads, type LoadItem, type Loads } from '@/lib/projectHours/rencanaLoad';
 import { buildLayout } from './rencana/layout';
 import LoadBar from './rencana/LoadBar';
 import TaskEditor, { SIGNAL_LABEL, type Signal } from './rencana/TaskEditor';
 import SCurve from './rencana/SCurve';
+import Pert from './rencana/Pert';
+import Availability from './rencana/Availability';
+import { cutAt, moveTo, pausesOf, resizeTo, withTotalDays, workDaysOf } from '@/lib/projectHours/rencanaSplit';
 
 type Group = 'proyek' | 'tim' | 'tipe' | 'status';
 const GROUP_LABEL: Record<Group, string> = { proyek: 'Proyek', tim: 'Tim', tipe: 'Tipe', status: 'Health' };
@@ -78,7 +81,11 @@ function merge<T extends { id: string | number }>(list: T[], changes: { action: 
       c.data = d as Partial<T>;
     }
     const i = out.findIndex(x => String(x.id) === String(c.id));
-    if (c.action === 'update' && i >= 0) out[i] = { ...out[i], ...c.data };
+    if (c.action === 'update' && i >= 0) {
+      out[i] = { ...out[i], ...c.data };
+      // The chart hands back the whole task: no parts in it = no longer split (the editor took the pauses out).
+      if (!(c.data && 'segments' in (c.data as object))) delete (out[i] as { segments?: unknown }).segments;
+    }
     else if (c.action === 'create') out.push(c.data as T);
     else if (c.action === 'delete' && i >= 0) out = out.filter((_, k) => k !== i);
   }
@@ -112,6 +119,11 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
   // #13: only the rows that need someone to act (a signal, late or tight against the deadline, an overloaded PIC).
   const [actionOnly, setActionOnly] = useState(false);
   const [curveOn, setCurveOn] = useState(false);   // #14: the S-curve of the project chosen
+  // Views next to the Gantt (owner 8 Dec: availability is not combined with the main chart): Ketersediaan (#15), PERT (#19).
+  const [pane, setPane] = useState<'gantt' | 'avail' | 'pert'>('gantt');
+  // #18: scissors — a click on a planned bar pauses it there for `cutDays` working days (a proposal until Simpan).
+  const [cutOn, setCutOn] = useState(false);
+  const [cutDays, setCutDays] = useState(5);
   // Signals as the last set/clear returned them, per project: no reload, so unsaved chart edits stay.
   const [sigLocal, setSigLocal] = useState<Record<string, Signal[]>>({});
   // One project, or all. The critical path is measured against the end of everything on the chart, so it only means
@@ -197,7 +209,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
   const loads = useMemo<Loads>(() => personLoads(tasks.filter(t => t.type === 'task' && t.task_id && t.assigned?.length && !t.unscheduled
       && t.start_date instanceof Date && t.end_date instanceof Date)
     .map<LoadItem>(t => ({ id: String(t.id), project: t.project, text: t.text, start: isoDay(t.start_date)!, finish: lastDay(t.end_date)!,
-      alloc: Number(t.alloc) || 0, people: t.assigned!.map(id => ({ id, share: shareOfPic.get(`${t.task_id}:${id}`) ?? null })) })),
+      alloc: Number(t.alloc) || 0, people: t.assigned!.map(id => ({ id, share: shareOfPic.get(`${t.task_id}:${id}`) ?? null })), segments: t.segments })),
   wpw, holidaySet), [tasks, shareOfPic, wpw, holidaySet]);
   const bnecks = useMemo(() => bottlenecks(loads, hpd, today, wpw, holidaySet).filter(b => nameOf.has(b.person)), [loads, hpd, today, wpw, holidaySet, nameOf]);
   useEffect(() => { setBnFocus(f => (f != null && f >= bnecks.length ? null : f)); }, [bnecks.length]);
@@ -439,7 +451,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
     const target = (e: DragEvent) => {
       const id = g.locate(e);
       if (id == null || !g.isTaskExists(id)) return null;
-      const t = g.getTask(id);
+      const t = g.getTask(id) as Row;
       return t.type === 'task' && t.task_id && !t.$group_id && !t.$virtual ? String(id) : null;
     };
     const onOver = (e: DragEvent) => {
@@ -467,20 +479,25 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
     if (t.assigned?.includes(person)) { setMsg({ kind: 'error', text: `${who} sudah PIC ${t.project} · ${t.text}.` }); return; }
     const next = [...new Set([...(t.assigned ?? []), person])].sort();
     const fx = effortOn ? effortMove(t, next.length) : null;
-    setTasks(ts => ts.map(x => (String(x.id) === rowId ? { ...x, assigned: next, ...(fx?.patch ?? {}) } : x)));
+    applyToChart(rowId, { assigned: next, ...(fx?.patch ?? {}) });
     setTimeout(() => setMsg({ kind: 'ok', text: `${who} → ${t.project} · ${t.text}${fx ? `: ${next.length} PIC, ${fx.days} hari kerja (dari ${fx.from}), selesai ${fmtDate(fx.finish)}` : ''}. Periksa beban, lalu Simpan.` }), 0);
   }
   // Effort-driven: the new finish of a type whose PIC count changes (start stays, each person keeps their pace).
   function effortMove(t: GanttRow, n: number) {
     const s = isoDay(t.start_date), f = lastDay(t.end_date);
     if (t.unscheduled || !s || !f) return null;
-    const from = workdayList(s, f, wpw, holidaySet).length;
+    const from = workDaysOf(s, f, t.segments, wpw, holidaySet).length;
     const days = effortDays(from, (t.assigned ?? []).length, n, Number(t.alloc) || 0, Number(t.alloc) || 0);
     if (days === from) return null;
-    const finish = addWorkdays(s, days, wpw, holidaySet);
-    const end = day(new Date(Date.parse(`${finish}T00:00:00Z`) + 864e5).toISOString().slice(0, 10));
+    const r = withTotalDays(s, f, t.segments, days, wpw, holidaySet);
+    return { days, from, finish: r.finish, patch: barPatch(t, r) };
+  }
+  // A row's new dates (and parts) as the chart wants them: Date objects, the exclusive end, the duration in working days.
+  function barPatch(t: GanttRow, r: { start: string; finish: string; segs: { start: string; finish: string }[] }) {
+    const st = day(r.start), end = day(new Date(Date.parse(`${r.finish}T00:00:00Z`) + 864e5).toISOString().slice(0, 10));
     const g = gi as unknown as { calculateDuration?: (o: { start_date: Date; end_date: Date }) => number } | undefined;
-    return { days, from, finish, patch: { end_date: end, ...(g?.calculateDuration ? { duration: g.calculateDuration({ start_date: t.start_date as Date, end_date: end }) } : {}) } };
+    return { start_date: st, end_date: end, segments: r.segs.length >= 2 ? r.segs : undefined,
+      ...(g?.calculateDuration ? { duration: g.calculateDuration({ start_date: st, end_date: end }) } : {}) } as Partial<GanttRow>;
   }
   const assignRef = useRef(assignPic);
   assignRef.current = assignPic;
@@ -493,6 +510,44 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
     if (pid) setSigLocal(m => ({ ...m, [pid]: res.signals ?? [] }));
     return null;
   }
+  // A change made outside the chart (a dropped PIC, a cut) goes in through the chart, as the editor's do: the engine
+  // pushes the successors, it lands on the undo stack, and batchSave brings it into our rows.
+  function applyToChart(rowId: string, patch: Partial<GanttRow>) {
+    const g = gi as unknown as { isTaskExists: (id: unknown) => boolean; getTask: (id: unknown) => Record<string, unknown>; updateTask: (id: unknown) => void } | undefined;
+    if (g?.isTaskExists(rowId)) {
+      const t = g.getTask(rowId);
+      Object.assign(t, patch);
+      if (!('segments' in patch) || patch.segments === undefined) { if ('segments' in patch) delete t.segments; }
+      g.updateTask(rowId);
+      bump(n => n + 1);
+    } else setTasks(ts => ts.map(x => (String(x.id) === rowId ? { ...x, ...patch } : x)));
+  }
+  // Scissors (#18): pause a planned type at a day for cutDays working days; its finish moves on by as much.
+  function cutRow(rowId: string, at: string) {
+    const t = tasks.find(x => String(x.id) === rowId);
+    const s0 = t && isoDay(t.start_date), f0 = t && lastDay(t.end_date);
+    if (!t || !s0 || !f0) return;
+    const r = cutAt(s0, f0, t.segments, at, cutDays, wpw, holidaySet);
+    if (!r) { setMsg({ kind: 'error', text: 'Klik di dalam bar, setelah hari pertamanya.' }); return; }
+    applyToChart(rowId, barPatch(t, r));
+    setTimeout(() => setMsg({ kind: 'ok', text: `${t.project} · ${t.text}: dijeda ${cutDays} hari kerja mulai ${fmtDate(at)}; selesai ${fmtDate(f0)} → ${fmtDate(r.finish)}. Ubah atau hapus jedanya di editor (klik dua kali), lalu Simpan.` }), 0);
+  }
+  const cutRef = useRef(cutRow);
+  cutRef.current = cutRow;
+  // A split type dragged or resized in the chart: its parts follow (a move shifts them all, a resize trims/extends the
+  // last one), so what is saved is what the chart shows.
+  function refitSplits(prev: GanttRow[], next: GanttRow[]): GanttRow[] {
+    const before = new Map(prev.map(r => [String(r.id), r]));
+    return next.map(r => {
+      const o = before.get(String(r.id));
+      if (!o || !(o.segments?.length ?? 0) || !(o.start_date instanceof Date) || !(r.start_date instanceof Date)) return r;
+      if (JSON.stringify(r.segments ?? []) !== JSON.stringify(o.segments)) return r;   // the change brought its own parts (a cut, the editor)
+      const s0 = isoDay(o.start_date)!, f0 = lastDay(o.end_date)!, s1 = isoDay(r.start_date)!, f1 = lastDay(r.end_date)!;
+      if (s0 === s1 && f0 === f1) return r;
+      const fit = s0 !== s1 ? moveTo(s0, f0, o.segments!, s1, wpw, holidaySet) : resizeTo(s0, f0, o.segments!, f1, wpw, holidaySet);
+      return { ...r, ...barPatch(r, fit) };
+    });
+  }
   // "Lihat" on a bottleneck: scroll to its first day, its work types marked.
   function focusBottleneck(i: number | null) {
     setBnFocus(i);
@@ -504,8 +559,8 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
   // They read `flags` when the chart draws, so a toggle only needs a render.
   const scrollX = useRef(0);
   const lockAt = useRef(0);   // when the deadline lock last stopped a drag: its message outlives the save that follows
-  const flags = useRef({ prog: false, deadlines: false, lock: false, slack: false, slackMap: new Map<string, number>(), dragId: '', today: new Date() });
-  Object.assign(flags.current, { prog: progLine, deadlines: deadlinesOn, lock: lockOn, slack: slackOn, slackMap: slack, today: new Date(`${today}T00:00:00`) });
+  const flags = useRef({ prog: false, deadlines: false, lock: false, slack: false, slackMap: new Map<string, number>(), dragId: '', today: new Date(), cut: false, dragEnd: 0 });
+  Object.assign(flags.current, { prog: progLine, deadlines: deadlinesOn, lock: lockOn, slack: slackOn, slackMap: slack, today: new Date(`${today}T00:00:00`), cut: cutOn && canPlan });
   useEffect(() => {
     const g = gi as unknown as GanttLayers | undefined;
     if (!g) return;
@@ -553,6 +608,22 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
       el.innerHTML = `<span>+${v} hr</span>`;
       return el;
     }));
+    // A split type (#18): each pause drawn as a gap in its bar, the parts joined by a thin line.
+    ids.push(g.addTaskLayer((t: Row) => {
+      if (!bar(t) || !(t.segments && t.segments.length >= 2) || g.getState().drag_id === String(t.id)) return false;
+      const el = document.createElement('div');
+      el.className = 'ph-rg-pauses';
+      for (const ps of pausesOf(t.segments)) {
+        const pos = g.getTaskPosition(t, day(ps.start), day(new Date(Date.parse(`${ps.finish}T00:00:00Z`) + 864e5).toISOString().slice(0, 10)));
+        const pad = Math.round(((pos.rowHeight || 38) - pos.height) / 2);
+        const gap = document.createElement('div');
+        gap.className = 'ph-rg-pause';
+        Object.assign(gap.style, { left: `${pos.left}px`, top: `${pos.top + pad}px`, width: `${pos.width}px`, height: `${pos.height}px` });
+        gap.title = `Jeda ${fmtDate(ps.start)} – ${fmtDate(ps.finish)}`;
+        el.appendChild(gap);
+      }
+      return el;
+    }, ));
     // While a bar is dragged: its row and its days across the whole chart are highlighted, with the dates.
     ids.push(g.addTaskLayer((t: Row) => {
       if (flags.current.dragId !== String(t.id) || !bar(t)) return false;
@@ -580,13 +651,30 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
           setMsg({ kind: 'error', text: `${t.project} · ${t.text}: terkunci di tenggatnya (${fmtDate(lastDay(dl))}).` });
         }
       }),
-      g.attachEvent('onAfterTaskDrag', () => { flags.current.dragId = ''; setTimeout(() => g.render(), 0); return true; }),
+      g.attachEvent('onAfterTaskDrag', () => { flags.current.dragId = ''; flags.current.dragEnd = Date.now(); setTimeout(() => g.render(), 0); return true; }),
+      // Scissors: a click on a planned bar cuts it there (not the click that ends a drag).
+      g.attachEvent('onTaskClick', (id: unknown, e: unknown) => {
+        const f = flags.current, ev = e as MouseEvent & { target: Element };
+        if (!f.cut || Date.now() - f.dragEnd < 300) return true;
+        if (!ev.target?.closest?.('.gantt_task_line')) return true;
+        const t = g.isTaskExists(id) ? g.getTask(id) as Row : null;
+        if (!t || t.type !== 'task' || !t.task_id || t.source !== 'plan') return true;
+        const x = g.utils.dom.getRelativeEventPosition(ev, g.$task_data).x;
+        cutRef.current(String(id), isoDay(g.dateFromPos(x))!);
+        return false;
+      }),
       // A new layout (hours panel, load panel) starts at the chart's first date: keep the place the planner was looking at.
       g.attachEvent('onGanttScroll', (left: unknown) => { scrollX.current = Number(left) || 0; return true; }),
       g.attachEvent('onGanttLayoutReady', () => { addLayers(); const x = scrollX.current; setTimeout(() => g.scrollTo(x, null), 0); return true; }),
     ];
     return () => { ids.forEach(id => g.removeTaskLayer(id)); evs.forEach(e => g.detachEvent(e)); };
   }, [gi]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (pane !== 'gantt' || !gi) return;
+    // hidden, the chart measured nothing and drew no bars: size it, draw it, and go to today again
+    const id = setTimeout(() => { const g = gi as unknown as { setSizes?: () => void; render: () => void }; g.setSizes?.(); g.render(); goToday(); }, 30);
+    return () => clearTimeout(id);
+  }, [pane, gi]);
   // Templates (colour, labels, lock look) and layers only show after a render.
   useEffect(() => { (gi as unknown as GanttLayers | undefined)?.render(); }, [gi, progLine, deadlinesOn, slackOn, slack, lockOn, colorBy, labelPos, focusItems, health]);
 
@@ -682,6 +770,20 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
 
   return (
     <div className="ph-rg-wrap">
+      <div className="ph-rg-bar ph-rg-views" role="tablist" aria-label="Tampilan">
+        {([['gantt', 'Gantt'], ['avail', 'Ketersediaan'], ['pert', 'PERT']] as const).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={pane === k} className="ph-chip" aria-pressed={pane === k} onClick={() => setPane(k)}>{l}</button>
+        ))}
+        {pane === 'pert' && <span className="ph-rg-seg">
+          <label className="ph-muted" htmlFor="rg-project-pert" style={{ fontSize: 13 }}>Proyek</label>
+          <select id="rg-project-pert" className="ph-rg-select" value={only ?? ''} disabled={pending.length > 0}
+            onChange={e => setOnly(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">Pilih proyek</option>
+            {data.projects.map(p => <option key={p.slot} value={p.slot}>{p.name}</option>)}
+          </select>
+        </span>}
+      </div>
+      {pane === 'gantt' && <>
       <div className="ph-rg-bar" role="toolbar" aria-label="Tampilan Gantt">
         <span className="ph-rg-seg" role="group" aria-label="Zoom">
           {ZOOM.map(z => <button key={z.name} className="ph-chip" aria-pressed={zoom.currentLevel === z.name} onClick={() => zoom.setLevel(z.name)}>{z.label}</button>)}
@@ -761,9 +863,16 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
           title="Effort-driven: jam alokasi tetap, tiap orang tetap pada lajunya. Tambah PIC → tipe lebih pendek, kurangi → lebih panjang, tambah jam → lebih panjang">Durasi ikut PIC</button>
         <button className="ph-chip" aria-pressed={actionOnly} onClick={() => setActionOnly(v => !v)}
           title="Hanya tipe dengan sinyal, yang lewat atau mepet tenggat, atau yang PIC-nya bentrok"><AlertTriangle size={13} />Perlu aksi</button>
+        {canPlan && <span className="ph-rg-seg">
+          <button className="ph-chip" aria-pressed={cutOn} onClick={() => setCutOn(v => !v)}
+            title="Gunting: klik bar tipe yang punya plan Weave untuk menjedanya di hari itu. Jam kerja tetap; selesai bergeser sepanjang jeda."><Scissors size={13} />Gunting</button>
+          {cutOn && <select className="ph-rg-select" value={cutDays} onChange={e => setCutDays(Number(e.target.value))} aria-label="Lama jeda">
+            {[1, 2, 3, 5, 10, 15, 20].map(n => <option key={n} value={n}>jeda {n} hari kerja</option>)}</select>}
+        </span>}
         <button className="ph-chip" aria-pressed={curveOn && only != null} disabled={only == null} onClick={() => setCurveOn(v => !v)}
           title={only == null ? 'Pilih satu proyek' : 'Jam kumulatif per minggu: rencana, nilai hasil (alokasi × progress) dan tercatat'}>Kurva S</button>
       </div>
+      </>}
       {pending.length > 0 && (
         <div className="ph-note warn ph-rg-pending" role="status">
           <div>
@@ -772,7 +881,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
               const shift = pc.finishBefore && pc.finishAfter ? workdaysBetween(pc.finishBefore, pc.finishAfter, wpw, holidaySet) : 0;
               return (
                 <span key={pc.project_id} className="ph-rg-pc">
-                  {pc.project}: {[pc.moved ? `${pc.moved} tipe bergeser` : '', pc.people ? `${pc.people} PIC berubah` : '', pc.hours ? `${pc.hours} jam alokasi berubah` : '', pc.links.length ? `${pc.links.length} link berubah` : ''].filter(Boolean).join(', ')}
+                  {pc.project}: {[pc.moved ? `${pc.moved} tipe bergeser` : '', pc.parts ? `${pc.parts} jeda berubah` : '', pc.people ? `${pc.people} PIC berubah` : '', pc.hours ? `${pc.hours} jam alokasi berubah` : '', pc.links.length ? `${pc.links.length} link berubah` : ''].filter(Boolean).join(', ')}
                   {pc.finishBefore !== pc.finishAfter && <> · selesai {fmtDate(pc.finishBefore)} → {fmtDate(pc.finishAfter)}{' '}
                     <b className={shift > 0 ? 'ph-rg-late' : ''}>({shift > 0 ? '+' : ''}{shift} hari kerja)</b></>}
                 </span>
@@ -786,9 +895,16 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
         </div>
       )}
       {msg && <div className={`ph-note ${msg.kind === 'error' ? 'error' : ''}`} role={msg.kind === 'error' ? 'alert' : 'status'}>{msg.text}</div>}
-      {loadOn && <LoadBar members={members} colorOf={colorOf} loads={loads} hpd={hpd} today={today} canPlan={canPlan}
+      {pane === 'avail' && <Availability members={members} colorOf={colorOf} loads={loads} hpd={hpd} wpw={wpw} holidays={holidaySet} today={today} labelOf={labelOf} />}
+      {pane === 'pert' && (only == null ? <p className="ph-note">Pilih satu proyek untuk melihat PERT-nya.</p> : (
+        <Pert projectName={onlyProject?.name ?? ''} wpw={wpw} holidays={holidaySet}
+          nodes={tasks.filter(t => t.type === 'task' && !t.unscheduled && t.start_date && t.end_date).map(t => ({ id: String(t.id), text: t.text.replace(/^\d+\.\s*/, ''),
+            start: isoDay(t.start_date)!, finish: lastDay(t.end_date)!, segments: t.segments, pic: picText(t as Row), kind: t.kind, planned: t.source === 'plan' }))}
+          links={links} onOpen={id => (gi as unknown as { showLightbox?: (id: string) => void } | undefined)?.showLightbox?.(id)} />
+      ))}
+      {pane === 'gantt' && loadOn && <LoadBar members={members} colorOf={colorOf} loads={loads} hpd={hpd} today={today} canPlan={canPlan}
         bottlenecks={bnecks} focus={bnFocus} onFocus={focusBottleneck} labelOf={labelOf} />}
-      <div className={`ph-rg${loadOn ? ' ph-rg-tall' : ''}`} ref={wrapRef}>
+      <div className={`ph-rg${loadOn ? ' ph-rg-tall' : ''}${cutOn && canPlan ? ' ph-rg-cut' : ''}`} ref={wrapRef} hidden={pane !== 'gantt'}>
         <ReactGantt
           ref={ref}
           filter={filter}
@@ -808,20 +924,20 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
           plugins={{ auto_scheduling: true, critical_path: true, marker: true, tooltip: true, undo: true, grouping: true }}
           data={{
             batchSave: (changes: BatchChanges) => {
-              if (changes.tasks?.length) setTasks(t => merge(t, changes.tasks as never));
+              if (changes.tasks?.length) setTasks(t => refitSplits(t, merge(t, changes.tasks as never)));
               if (changes.links?.length) setLinks(l => merge(l, changes.links as never));
               if (Date.now() - lockAt.current > 2000) setMsg(null);
             },
           }}
         />
       </div>
-      {curveOn && onlyProject?.project_id && (
+      {pane === 'gantt' && curveOn && onlyProject?.project_id && (
         <SCurve projectId={onlyProject.project_id} projectName={onlyProject.name} wpw={wpw} holidays={holidaySet} today={today}
           // the chart shows only this project now: its rows, planned or with MS Project dates
           items={tasks.filter(t => t.type === 'task' && !t.unscheduled && t.start_date && t.end_date)
-            .map(t => ({ start: isoDay(t.start_date)!, finish: lastDay(t.end_date)!, alloc: Number(t.alloc) || 0 }))} />
+            .map(t => ({ start: isoDay(t.start_date)!, finish: lastDay(t.end_date)!, alloc: Number(t.alloc) || 0, segments: t.segments }))} />
       )}
-      <div className="ph-rg-legend">
+      <div className="ph-rg-legend" hidden={pane !== 'gantt'}>
         <span><i className="ph-g-run" />berjalan</span><span><i className="ph-g-next" />akan mulai</span>
         <span><i className="ph-g-late" />lewat plan finish, belum selesai</span><span><i className="ph-g-done" />selesai</span>
         <span><i className="ph-g-mpp-key" />garis putus: tanggal MS Project (belum ada plan Weave)</span>
@@ -829,6 +945,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
         {deadlinesOn && <span><i className="ph-rg-overrun-key" />lewat tenggat (finish baseline)</span>}
         {progLine && <span><i className="ph-rg-progline-key" />garis progress: belok kiri = tertinggal</span>}
         {slackOn && only != null && <span><i className="ph-rg-slack-key" />slack</span>}
+        {tasks.some(t => (t.segments?.length ?? 0) >= 2) && <span><i className="ph-rg-pause-key" />jeda (tipe dibagi)</span>}
         {loadOn && <span><i className="ph-rg-over-key" />beban orang: merah = hari dengan rencana lebih dari {nfL.format(hpd)} j</span>}
         {canPlan && <span className="ph-muted">Geser bar atau tarik link: tipe berikutnya ikut bergeser. Klik dua kali untuk tanggal, jam, PIC, constraint dan sinyal.</span>}
       </div>
@@ -842,7 +959,9 @@ type GanttLayers = {
   addTaskLayer: (f: unknown) => string; removeTaskLayer: (id: string) => void; render: () => void;
   attachEvent: (n: string, f: (...a: unknown[]) => unknown) => string; detachEvent: (id: string) => void;
   getTaskPosition: (t: unknown, from?: unknown, to?: unknown) => { left: number; top: number; width: number; height: number; rowHeight?: number };
-  posFromDate: (d: Date) => number; calculateEndDate: (start: unknown, duration: number) => Date; getState: () => { drag_mode?: string };
+  posFromDate: (d: Date) => number; calculateEndDate: (start: unknown, duration: number) => Date; getState: () => { drag_mode?: string; drag_id?: string };
+  isTaskExists: (id: unknown) => boolean; getTask: (id: unknown) => unknown; dateFromPos: (x: number) => Date; $task_data: HTMLElement;
+  utils: { dom: { getRelativeEventPosition: (e: Event, el: HTMLElement) => { x: number; y: number } } };
   scrollTo: (x: number | null, y: number | null) => void;
 };
 
