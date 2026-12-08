@@ -166,10 +166,33 @@ The owner picked 19 features from DHTMLX's demos for `/proyek/rencana`; the coun
   Helpers with tests: `lib/projectHours/rencanaView.ts`. Library notes: a layout change re-initialises the same chart
   (no remount, or `useZoom` loses its levels) and clears custom task layers, so they are added again on
   `onGanttLayoutReady`; `batchSave` clears messages, so the lock's message is kept for 2 s.
-- [ ] I2 **Batch 2, the medium ones** (only after the PRO licence, A2): person load histogram + bottleneck, holidays
-  calendar from `public.holidays`, drag to assign (Tim lanes), custom task editor (with signals, then health), S-curve
-  per project.
-- [ ] I3 **Batch 3 needs the owner's decisions**: effort-driven planning, split tasks, personal leave, PERT.
+- [x] I2 **Batch 2, the medium ones** (built 8 Dec on the trial, owner: "just start batch 2"; branch `feat/rencana-batch2`).
+  **Beban orang**: a histogram under the chart (DHTMLX resource panel: planned hours per person per working day against
+  hours/day, red where over), team cards with each person's peak, a bottleneck finder (runs of overloaded days, the work
+  behind them, "Lihat" scrolls there and rings the bars). **Drag a person's card onto a planned type** to make them a PIC.
+  **Our own task editor** (double click): dates with working days, allocated hours (saved as `allocated_hours`), PIC
+  chips with their load in the window, constraint or deadline lock (FNLT at the baseline finish), signals (saved at once).
+  **Health** (#13): a Status column on the Health grouping — aman / mepet / lewat from the pace of progress (forecast =
+  start + working days so far ÷ progress) or a plan past its baseline; "beban" for an overloaded PIC; signal badges;
+  "Perlu aksi" keeps only those rows. **Kurva S** for one project: planned (from the chart, unsaved moves too), earned
+  (allocated × approved progress) and logged hours per week; colours checked with the dataviz validator; a table view.
+  Migration **v21**: Weave's `public.holidays` count as days off for plan durations and the chart (cuti bersama per the
+  admin setting); `ph_plan_signal_set` / `_clear`; `ph_curve`. Grouping is locked while changes are unsaved (a regroup
+  rebuilt the rows and dropped them — an older bug). Helpers with tests: `rencanaLoad.ts`.
+- [x] I3 **Batch 3, after the owner's decisions (8 Dec)** (same branch).
+  **Effort-driven** ("it should shrink"): "Durasi ikut PIC", on by default — the hours stay, each person keeps the plan's
+  pace: more PICs shorten a type, fewer lengthen it, more hours lengthen it; the start stays (editor and drag-to-assign).
+  **Split tasks** ("every type"): a type paused and continued later. Scissors ("Gunting") cut a bar where it is clicked
+  with a pause of N working days (the finish moves on by as much); the editor lists the parts, adds and removes pauses;
+  a dragged split type keeps its pattern. Saved with the plan (v22 `ph_plan_segments`, field `segments`, undone like
+  dates); load and the S-curve count only the parts' days. Dates without parts (an MS Project sync) make it one bar again.
+  **Ketersediaan** ("another view, not combined with the master"): a view next to the Gantt — six weeks of the team,
+  planned hours per day, days off (Log Harian leave, approved leave from attendance, `ph_leave`), holidays; a day off
+  with work planned on it is outlined red. **Visibility levelled**: planners and admins see names, other viewers only
+  how many are off per day, nobody the kind of leave (v22 `ph_availability`). **PERT** ("build it"): a view for one
+  project — types as boxes by link depth, links as arrows, the critical path from our own pass (`rencanaPert.ts`); types
+  without links listed; a double click opens the editor. Not done: the project page and the TV still draw a split type
+  as one bar.
 
 ## 4. Order and size
 
@@ -193,6 +216,10 @@ D can move earlier if people still depend on Excel. F1–F2 (storyboard, prototy
 | 11 | A page per project? | **Yes** (8 Dec): `/proyek/[kode]`, if it loads faster and is more structured (phase H) |
 | 12 | Admin project tasks (v7) and Project Hours work types: one or two systems? | **One** (8 Dec), step H3 |
 | 13 | Daftar Proyek | Fixed on this branch; columns Nomor, Klien, Pekerjaan, Progress, Plan finish, Status; no project-type field; no "0%" when nothing was reported (8 Dec) |
+| 14 | Effort-driven: what happens when a PIC is added? | **The type gets shorter** (8 Dec); the hours stay |
+| 15 | Split tasks | **Every type can be split** (8 Dec) |
+| 16 | Personal leave in Rencana | **A view of its own**, not on the main chart; visibility levelled: names for planners/admins, counts for viewers, never the leave type (8 Dec) |
+| 17 | PERT | **Build it ourselves** (8 Dec), not DHTMLX Diagram |
 
 ## 6. Backlog (not in a phase yet)
 

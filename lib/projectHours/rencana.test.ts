@@ -103,6 +103,27 @@ describe('planDiff', () => {
     expect(pc).toMatchObject({ moved: 2, finishBefore: '2026-12-20', finishAfter: '2026-12-24', links: [] });
   });
 
+  it('hours changed in the editor: allocated_hours', () => {
+    const b = g();
+    const rows = b.rows.map(r => (r.id === 'p1t1' ? { ...r, alloc: 96 } : r));
+    const [pc] = planDiff(b, { rows, links: b.links });
+    expect(pc.tasks).toEqual([{ task_id: 'a', allocated_hours: 96 }]);
+    expect(pc).toMatchObject({ hours: 1, moved: 0 });
+  });
+
+  it('split (v22): the parts travel with the dates; a moved split type always sends them', () => {
+    const b = g();
+    const at = (iso: string) => new Date(`${iso}T00:00:00`);
+    const parts = [{ start: '2026-12-01', finish: '2026-12-04' }, { start: '2026-12-14', finish: '2026-12-25' }];
+    const rows = b.rows.map(r => (r.id === 'p1t1' ? { ...r, start_date: at('2026-12-01'), end_date: at('2026-12-26'), segments: parts } : r));
+    const [pc] = planDiff(b, { rows, links: b.links });
+    expect(pc.tasks[0]).toMatchObject({ task_id: 'a', start: '2026-12-01', finish: '2026-12-25', segments: parts });
+    expect(pc.parts).toBe(1);
+    const split = { rows, links: b.links };
+    const moved = rows.map(r => (r.id === 'p1t1' ? { ...r, start_date: at('2026-12-02'), end_date: at('2026-12-27'), segments: parts } : r));
+    expect(planDiff(split, { rows: moved, links: b.links })[0].tasks[0]).toMatchObject({ start: '2026-12-02', segments: parts });
+  });
+
   it('links: added, changed and removed, by their two tasks', () => {
     const b = g();
     const changed = [{ ...b.links[0], type: '1' as const, lag: 0 }];
