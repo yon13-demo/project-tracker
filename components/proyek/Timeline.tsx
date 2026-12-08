@@ -7,7 +7,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { addDays, fmtDate, fmtH, fmtNum, mondayOf, picDays, type PhData } from '@/lib/projectHours/explorer';
 import { Bar } from './ui';
 
-export function TimelineTab({ data }: { data: PhData }) {
+// from / to: the filter bar's period; when both are set, the Gantt shows that window instead of the 12 months around the reference date.
+export function TimelineTab({ data, from = '', to = '' }: { data: PhData; from?: string; to?: string }) {
   const [mode, setMode] = useState<'week' | 'gantt'>('week');
   const [monday, setMonday] = useState(() => mondayOf(data.ref_date));
   return (
@@ -22,7 +23,7 @@ export function TimelineTab({ data }: { data: PhData }) {
           <button className="ph-chip" aria-pressed={mode === 'gantt'} onClick={() => setMode('gantt')}>Gantt</button>
         </div>
       </header>
-      {mode === 'week' ? <WeekView data={data} monday={monday} setMonday={setMonday} /> : <Gantt data={data} />}
+      {mode === 'week' ? <WeekView data={data} monday={monday} setMonday={setMonday} /> : <Gantt data={data} from={from} to={to} />}
     </>
   );
 }
@@ -102,10 +103,11 @@ function WeekView({ data, monday, setMonday }: { data: PhData; monday: string; s
 }
 
 // The workbook's timeline default: 12 months, 6 back and 6 ahead of the reference date. Bars outside are clipped.
-function Gantt({ data }: { data: PhData }) {
+function Gantt({ data, from, to }: { data: PhData; from: string; to: string }) {
   const ref = data.ref_date;
-  const min = new Date(Date.UTC(+ref.slice(0, 4), +ref.slice(5, 7) - 7, 1)).toISOString().slice(0, 10);
-  const max = new Date(Date.UTC(+ref.slice(0, 4), +ref.slice(5, 7) + 5, 0)).toISOString().slice(0, 10);   // start + 12 months − 1 day (Setup C12/C76)
+  const period = Boolean(from && to && from <= to);
+  const min = period ? from : new Date(Date.UTC(+ref.slice(0, 4), +ref.slice(5, 7) - 7, 1)).toISOString().slice(0, 10);
+  const max = period ? to : new Date(Date.UTC(+ref.slice(0, 4), +ref.slice(5, 7) + 5, 0)).toISOString().slice(0, 10);   // start + 12 months − 1 day (Setup C12/C76)
   const end = (t: PhData['projects'][number]['types'][number]) => t.actual_finish ?? (t.status === 'Berjalan' ? ref : t.last_log);
   const inWindow = (a: string | null, b: string | null) => Boolean(a && b && a <= max && b >= min);
   const all = data.projects.flatMap(p => p.types.filter(t => t.plan_start || t.actual_start).map(t => ({ p, t })));
@@ -114,11 +116,14 @@ function Gantt({ data }: { data: PhData }) {
   const span = (Date.parse(max) - Date.parse(min)) / 86_400_000 + 1;
   const pos = (d: string) => Math.max(0, Math.min(100, ((Date.parse(d) - Date.parse(min)) / 86_400_000 / span) * 100));
   const bar = (a: string, b: string) => ({ left: `${pos(a)}%`, width: `${Math.max(0.5, pos(b) - pos(a) + 100 / span)}%` });
-  const months = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(+min.slice(0, 4), +min.slice(5, 7) - 1 + i, 1)).toISOString().slice(0, 10));
+  // one label per month of the window (12 by default, 1–12 for a period), centred on its month
+  const months: string[] = [];
+  for (let i = 0; i < 36; i++) { const m = new Date(Date.UTC(+min.slice(0, 4), +min.slice(5, 7) - 1 + i, 1)).toISOString().slice(0, 10); if (m > max) break; months.push(m); }
+  const mid = (m: string) => (pos(m < min ? min : m) + pos(new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).toISOString().slice(0, 10))) / 2;
   let last = '';
   return (
     <section className="ph-card ph-gantt">
-      <div className="ph-gantt-axis"><span /><div>{months.map(m => <span key={m} className="ph-gantt-month" style={{ left: `${pos(m) + 100 / 24}%` }}>{fmtDate(m).slice(2)}</span>)}</div></div>
+      <div className="ph-gantt-axis"><span /><div>{months.map(m => <span key={m} className="ph-gantt-month" style={{ left: `${mid(m)}%` }}>{fmtDate(m).slice(2)}</span>)}</div></div>
       {rows.map(({ p, t }) => {
         const head = p.name !== last; last = p.name;
         const late = t.status_start.startsWith('Terlambat') || t.status_finish.startsWith('Terlambat');
@@ -131,7 +136,7 @@ function Gantt({ data }: { data: PhData }) {
               <div className="ph-gantt-track">
                 {inWindow(t.plan_start, t.plan_finish) && <span className="ph-gantt-bar plan" style={bar(t.plan_start!, t.plan_finish!)} title={`Plan ${fmtDate(t.plan_start)} – ${fmtDate(t.plan_finish)}`} />}
                 {inWindow(t.actual_start, e) && <span className={`ph-gantt-bar actual${late ? ' late' : ''}`} style={bar(t.actual_start!, e!)} title={`Aktual ${fmtDate(t.actual_start)} – ${t.actual_finish ? fmtDate(t.actual_finish) : '…'}`} />}
-                <span className="ph-gantt-today" style={{ left: `${pos(ref)}%` }} />
+                {ref >= min && ref <= max && <span className="ph-gantt-today" style={{ left: `${pos(ref)}%` }} />}
               </div>
             </div>
           </div>
@@ -140,7 +145,7 @@ function Gantt({ data }: { data: PhData }) {
       <p className="ph-legend" style={{ marginTop: 12 }}>
         <span><i style={{ border: '1.5px dashed var(--ph-muted)' }} />plan</span><span><i style={{ background: 'var(--ph-ink)' }} />aktual</span>
         <span><i style={{ background: 'var(--ph-red)' }} />aktual, terlambat</span><span><i style={{ background: 'var(--ph-red)', width: 2 }} />tanggal acuan</span>
-        <span>{fmtDate(min)} – {fmtDate(max)}{all.length > rows.length ? ` · ${all.length - rows.length} tipe di luar jendela 12 bulan` : ''}</span>
+        <span>{fmtDate(min)} – {fmtDate(max)}{all.length > rows.length ? ` · ${all.length - rows.length} tipe di luar ${period ? 'periode ini' : 'jendela 12 bulan'}` : ''}</span>
       </p>
     </section>
   );

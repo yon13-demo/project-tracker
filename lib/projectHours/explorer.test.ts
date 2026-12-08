@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  periodOf, periodRange,
   earnedByWeek, filterData, filtersFromParams, filtersToParams, fmtH, fmtNum, fmtPctF, hoursGapNote, initials,
   mondayOf, picDays, planFinish, sortProjects, stage, urgencyRank, weeklyHours, type PhData, type PhProject, type PhTypeRow,
 } from './explorer';
@@ -152,5 +153,26 @@ describe('weekly series (Laporan, Ringkasan)', () => {
     expect(days[0].blocks).toEqual([{ project: 'A', work_type: 'T1', hours: 8, flag: 'OK' }]);
     expect(days[1].blocks).toEqual([]);
     expect(days[0].hours).toBe(8);
+  });
+});
+
+describe('periodRange / periodOf: the period presets of the filter bar', () => {
+  const today = '2026-12-08';
+  it('month, last month, quarter, next quarter, year, next year', () => {
+    expect(periodRange('bulan-ini', today)).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+    expect(periodRange('bulan-lalu', today)).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+    expect(periodRange('kuartal-ini', today)).toEqual({ from: '2026-10-01', to: '2026-12-31' });
+    expect(periodRange('kuartal-depan', today)).toEqual({ from: '2027-01-01', to: '2027-03-31' });
+    expect(periodRange('tahun-ini', today)).toEqual({ from: '2026-01-01', to: '2026-12-31' });
+    expect(periodRange('tahun-depan', today)).toEqual({ from: '2027-01-01', to: '2027-12-31' });
+  });
+  it('January: last month is December of the year before; a leap February', () => {
+    expect(periodRange('bulan-lalu', '2027-01-15')).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+    expect(periodRange('bulan-ini', '2028-02-10')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
+  });
+  it('names the preset the dates match, else none', () => {
+    expect(periodOf('2026-10-01', '2026-12-31', today)).toBe('kuartal-ini');
+    expect(periodOf('2026-10-01', '2026-12-30', today)).toBe('');
+    expect(periodOf('', '', today)).toBe('');
   });
 });
