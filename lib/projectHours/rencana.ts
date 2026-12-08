@@ -125,10 +125,11 @@ export function isoDay(d: unknown): string | null {
 // The chart's end is exclusive (the morning after the last day); the plan stores the last working day.
 export const lastDay = (end: unknown) => { const e = isoDay(end); return e ? addDays(e, -1) : null; };
 
-export type TaskChange = { task_id: string; start?: string | null; finish?: string | null; constraint_type?: ConstraintType; constraint_date?: string | null; people?: string[] };
+export type TaskChange = { task_id: string; start?: string | null; finish?: string | null; constraint_type?: ConstraintType; constraint_date?: string | null; people?: string[];
+  allocated_hours?: number };
 export type LinkChange = { from_task: string; to_task: string; type?: 'FS' | 'SS' | 'FF' | 'SF'; lag_days?: number; remove?: true };
 export type ProjectChanges = { project_id: string; project: string; tasks: TaskChange[]; links: LinkChange[];
-  moved: number; people: number; finishBefore: string | null; finishAfter: string | null };
+  moved: number; people: number; hours: number; finishBefore: string | null; finishAfter: string | null };
 
 // What a row's constraint means for the database: the load-time anchor is not a real constraint.
 function savedConstraint(r: Pick<GanttRow, 'constraint_type' | 'constraint_date' | 'anchor'>): { type: ConstraintType; date: string | null } {
@@ -144,7 +145,7 @@ export function planDiff(before: { rows: GanttRow[]; links: GanttLink[] }, after
   const taskOf = new Map(before.rows.filter(r => r.task_id).map(r => [String(r.id), r]));
   const out = new Map<string, ProjectChanges>();
   const get = (r: GanttRow) => {
-    if (!out.has(r.project_id!)) out.set(r.project_id!, { project_id: r.project_id!, project: r.project, tasks: [], links: [], moved: 0, people: 0, finishBefore: null, finishAfter: null });
+    if (!out.has(r.project_id!)) out.set(r.project_id!, { project_id: r.project_id!, project: r.project, tasks: [], links: [], moved: 0, people: 0, hours: 0, finishBefore: null, finishAfter: null });
     return out.get(r.project_id!)!;
   };
   for (const b of before.rows) {
@@ -159,7 +160,9 @@ export function planDiff(before: { rows: GanttRow[]; links: GanttLink[] }, after
     if (c0.type !== c1.type || c0.date !== c1.date) { ch.constraint_type = c1.type; ch.constraint_date = c1.date; }
     const p0 = [...(b.assigned ?? [])].sort().join(','), p1 = [...(a.assigned ?? [])].sort().join(',');
     if (p0 !== p1) ch.people = [...(a.assigned ?? [])].sort();
-    if (Object.keys(ch).length > 1) { const pc = get(b); pc.tasks.push(ch); if ('start' in ch) pc.moved++; if (ch.people) pc.people++; }
+    // Allocated hours, changed in the task editor (saved by ph_plan_set_task since v15).
+    if (Math.abs(Number(b.alloc ?? 0) - Number(a.alloc ?? 0)) > 1e-9) ch.allocated_hours = Number(a.alloc ?? 0);
+    if (Object.keys(ch).length > 1) { const pc = get(b); pc.tasks.push(ch); if ('start' in ch) pc.moved++; if (ch.people) pc.people++; if ('allocated_hours' in ch) pc.hours++; }
   }
   const key = (l: GanttLink) => `${l.source}>${l.target}`;
   const l0 = new Map(before.links.map(l => [key(l), l])), l1 = new Map(after.links.map(l => [key(l), l]));

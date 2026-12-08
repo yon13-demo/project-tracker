@@ -103,6 +103,14 @@ describe('planDiff', () => {
     expect(pc).toMatchObject({ moved: 2, finishBefore: '2026-12-20', finishAfter: '2026-12-24', links: [] });
   });
 
+  it('hours changed in the editor: allocated_hours', () => {
+    const b = g();
+    const rows = b.rows.map(r => (r.id === 'p1t1' ? { ...r, alloc: 96 } : r));
+    const [pc] = planDiff(b, { rows, links: b.links });
+    expect(pc.tasks).toEqual([{ task_id: 'a', allocated_hours: 96 }]);
+    expect(pc).toMatchObject({ hours: 1, moved: 0 });
+  });
+
   it('links: added, changed and removed, by their two tasks', () => {
     const b = g();
     const changed = [{ ...b.links[0], type: '1' as const, lag: 0 }];

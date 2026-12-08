@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIT_LEVELS, fitLevel, hoursCells, progressDate, shownIds } from './rencanaView';
+import { deadlineStatus, FIT_LEVELS, fitLevel, hoursCells, progressDate, shownIds } from './rencanaView';
 
 const row = (o: Partial<{ id: string; parent: string | 0; type: 'project' | 'task'; text: string; project: string; pic: string; assigned: string[] }>) =>
   ({ id: 'x', parent: 0 as string | 0, type: 'task' as const, text: '', project: '', pic: '', assigned: [] as string[], ...o });
@@ -63,5 +63,25 @@ describe('hoursCells: the pinned hours panel', () => {
     expect(hoursCells(40, 52)).toEqual({ alloc: 40, actual: 52, left: 0, pct: 1.3, over: true });
     expect(hoursCells(0, 5)).toEqual({ alloc: 0, actual: 5, left: 0, pct: null, over: false });
     expect(hoursCells(undefined, undefined)).toBeNull();
+  });
+});
+
+describe('deadlineStatus: aman / mepet / lewat (spec §13.4)', () => {
+  const base = { wpw: 5, holidays: new Set<string>(), today: '2026-12-08', done: false };
+  it('a plan that already ends after its baseline finish has slipped by those working days', () => {
+    expect(deadlineStatus({ ...base, start: '2026-12-01', finish: '2026-12-18', deadline: '2026-12-15', progress: 0.5 })).toMatchObject({ status: 'lewat', days: 3 });
+  });
+  it('the pace of a started type: half done after 6 working days → 12 days → forecast 16 Dec', () => {
+    // 1–8 Dec = 6 working days; 12 from 1 Dec ends 16 Dec
+    expect(deadlineStatus({ ...base, start: '2026-12-01', finish: '2026-12-31', deadline: null, progress: 0.5 })).toMatchObject({ status: 'aman', forecast: '2026-12-16', days: 11 });
+    expect(deadlineStatus({ ...base, start: '2026-12-01', finish: '2026-12-15', deadline: null, progress: 0.5 })).toMatchObject({ status: 'lewat', days: 1 });
+    expect(deadlineStatus({ ...base, start: '2026-12-01', finish: '2026-12-17', deadline: null, progress: 0.5 })).toMatchObject({ status: 'mepet', days: 1 });
+  });
+  it('not started and within its baseline: no badge; done: selesai', () => {
+    expect(deadlineStatus({ ...base, start: '2026-12-20', finish: '2026-12-31', deadline: '2026-12-31', progress: 0 }).status).toBeNull();
+    expect(deadlineStatus({ ...base, start: '2026-11-01', finish: '2026-11-20', deadline: null, progress: 1 }).status).toBe('selesai');
+  });
+  it('started without progress past its plan finish: late from today', () => {
+    expect(deadlineStatus({ ...base, start: '2026-11-02', finish: '2026-12-04', deadline: '2026-12-04', progress: 0 })).toMatchObject({ status: 'lewat', days: 2 });
   });
 });

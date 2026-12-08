@@ -74,6 +74,13 @@ create policy "users read projects" on public.projects for select to authenticat
 create policy "admins manage projects" on public.projects for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
 -- Weave v7 / v10: the task tree and the 8 Automation tasks every project gets (only what schema-v12 touches).
+-- Weave v3: admin settings (read by v21's holiday rule 'cuti_bersama_workday'; #36's holidays migration writes it).
+create table public.admin_settings (
+  key text primary key,
+  value text not null,
+  updated_at timestamptz not null default now(),
+  updated_by uuid references public.profiles(id)
+);
 create table public.project_tasks (
   id uuid primary key default gen_random_uuid(),
   project_id uuid not null references public.projects(id) on delete cascade,
