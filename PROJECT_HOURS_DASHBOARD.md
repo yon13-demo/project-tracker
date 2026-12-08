@@ -150,8 +150,36 @@ Same frame as the other screens: `theme.css` (Boccard blue), 1920×1024, `?slide
 | 4 Timeline | Plan bars (MPP) vs actual bars (log) per project × work type, with a line for today |
 | 5 Pembaruan | Left: the last plan saves, undos and baselines (14 days) — when, who, project, each moved work type's dates before → after and the shift. Right (hours from Weave): hours today / 7 days, last entry time, per project a 7-day mini bar chart with today's PICs, and the latest log rows. Slide 4 also marks types moved in the last 7 days ("↻ digeser", old position dashed). Needs schema v14 (`ph_dashboard_tv().updates`); before that the slide says so. Added 3 Dec 2026 |
 | 6 Tim | The same 31 days as slide 4, one lane per Automation person: an avatar, the name, "n tipe · h sisa", and the work types planned on them in Rencana (Tim). Without a plan, a type goes to the last PIC in the log. A person with nothing in the window gets "tidak ada pekerjaan terjadwal" (room to take work). "+1" marks shared work; work nobody is on goes in "Belum ditugaskan". Slide 3's 4-week estimate also uses the planned PIC, with hours shared equally. Needs schema v16 (`ph_dashboard_tv().team`); before that the lanes come from the log only. Added 3 Dec 2026 |
+| Story | `project/story.html` + `project/story-scenes.js`, about 136 s, then it loops; restarts from the top each time the slideshow shows it; data every minute. 8 scenes, one idea each, the camera always moving, Barlow (DIN-style) type, motion curves from theme.css (`--ease-out`, `--ease-in-out`): **Pembuka** · **Minggu ini dalam angka** (cards drop, numbers count up) · **Beban tim** (bars rise, capacity line, who logged nothing) · **Portofolio** (tiles drop, rings sweep, spotlight + callout on the project needing most attention) · **Fokus proyek** (big ring + 8 work types) · **Jalur kerja** (that project as a two-storey cutaway: engineering upstairs 1–4, workshop and tests downstairs 5–8; each station is the real object, parts done drawn solid and the rest as a dashed pencil outline, hours run as sparks along the ceiling duct into the stations being worked on; the camera visits each pair while the card beside it explains, then pulls back) · **Jalur waktu** (sliding timeline of plan finishes) · **Weave · live** (dark: hours today and 7 days, glowing chart per day per project with a scanning line, latest entries; on each minute's refresh numbers glide to the new value and new entries slide in and glow once). `?scene=N` holds one scene. Added 7 Dec 2026 |
 
 ## 7. Explorer (Weave `/proyek`, management)
+
+### 7.0 One project's page, `/proyek/[kode]` (step H2, 8 Dec 2026)
+One call to `ph_project(code)` (schema v19) loads one project, from Weave's own tables, so it works for every Weave project
+(planned or not, in the workbook or not). Open for Project Hours viewers and Weave admins. Read-only; Rencana edits.
+- Header: number, client, status (Nonaktif / Selesai / Terlambat / Aktif), plan version and baseline date.
+- Progress = Σ(approved progress × allocated) / Σ allocated over the 8 work types (the same figure as the TV; `ph-v19.sql`
+  checks it), with "Dari PLC 80%, HMI 80% …"; hours used vs allocated; plan window and baseline finish; types late.
+- Work types: status, approved progress and a waiting proposal, PIC (planned, else who logged last), plan, baseline
+  finish (red when the plan finishes later), hours used / allocated, open signals.
+- Timeline without DHTMLX: plan bars filled to their progress (red when past the finish and not done), baseline line, today.
+- Other tasks (sub-tasks of a type, other disciplines) as a tree; hours per person over 8 weeks; plan changes of 14 days.
+- Hours: every person and discipline, split as `ph_weave_log` splits a line (typed task hours kept, the rest shared).
+
+### 7.0.1 Referensi MS Project on the project page (steps C2 + H4, 8 Dec 2026; schema v20)
+- The PM saves the plan as **MS Project XML** (File → Save As → XML Format); a `.mpp` is refused with that instruction.
+- The browser reads the file (`lib/projectHours/msproject.ts`): the part of the file that is this project (the summary whose
+  name starts with the project number, rule 1; else the planner picks one), the 8 types (Text1 "Weave Tipe" 1–8 first, else
+  the type name or a known part of it inside the "… Automation …" design summary; several tasks of one type become one:
+  earliest start, latest finish, hours added; sub-tasks are detail), Work hours (else the assignments' work), resources →
+  Automation people (unknown names are listed, not guessed), links between types (MS Project lag in working days of 8 h),
+  Baseline 0. The preview shows all of it before anything is saved.
+- **First import** of a project without a plan: the plan is created from the file (`ph_mpp_import`), the file's Baseline 0
+  (or the plan itself) becomes baseline R0; the change log says `seed` with source `mpp`.
+- **Later imports**: stored as a proposal; the card lists the types where the file differs (dates, hours, PIC) and a
+  planner ticks the rows to take over (`ph_mpp_sync`): one batch with reason `mpp_sync`, the links into those types become
+  the file's, and a new baseline is recorded. Everything else in the plan stays Weave's (Rencana).
+
 
 ### 7.1 Look: the Talmo format
 

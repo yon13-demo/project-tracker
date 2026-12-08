@@ -48,6 +48,7 @@ Boxes: `[ ]` to do · `[~]` built and reviewed, waiting for the owner's check (s
 - [x] A3 Merge the docs: `PROJECT_HOURS_DASHBOARD.md` = spec, this file = plan, delete `NEXT-STEPS.md`.
 
 ### Phase B — One set of people
+- [x] B0 Checked 7 Dec: "Mochamad" = Mochamad Reyhan Fikri and "Muhammad R." = Muhammad Izzatito Rahman (Tito) are **two people**; nothing to merge. Both go by their second name, so B1 should also give each person the name colleagues use on the TV (Reyhan, Tito, Ijen).
 - [ ] B1 Table `ph_person_alias (alias, profile_id)`: "Alvin"→Alfin, "Ijen"→Ijlaluddin, MPP resource names → profiles. A small screen in Weave Akses to edit it.
 - [ ] B2 Every name the system reads (upload PIC list, Log Harian, MPP resources) goes through the alias. Upload check warns on unknown names.
 - [ ] B3 Irsyad and Tito **are Automation** (decided 7 Dec): set their Weave division to Automation (migration or Akses screen) so they appear as PICs and in the Tim load.
@@ -55,7 +56,7 @@ Boxes: `[ ]` to do · `[~]` built and reviewed, waiting for the owner's check (s
 ### Phase C — MS Project straight into Weave
 - [x] C1 Read the R0 plan (XML, 4 Dec). It is a **master schedule of 5 projects**; automation types 1–6 sit under "Electrical and Automation Engineering Design"; resources = PIC but only 4 people on 11 tasks; baseline only on Egypt. Rules for the PM / MS Project agent: **`MSPROJECT-CONVENTIONS.md`**.
 - [ ] C1b PM (or the MS Project agent) applies `MSPROJECT-CONVENTIONS.md` and saves R0 again as XML. **The PM accepted all 11 rules on 7 Dec**, including adding FAT and Test and Commissioning and splitting Montreal into the standard types. This is the longest wait, so it starts first.
-- [ ] C2 **Import wizard** in Weave (`/proyek/rencana` → "Impor MS Project"): upload XML → preview tree → map MPP tasks to the 8 work types (auto by WBS/name, remembered per project) → map resources to people (B1) → result.
+- [ ] C2 (built 8 Dec as part of H4, on the project page: see H4) **Import wizard** in Weave (`/proyek/rencana` → "Impor MS Project"): upload XML → preview tree → map MPP tasks to the 8 work types (auto by WBS/name, remembered per project) → map resources to people (B1) → result.
 - [ ] C3 First import of a project = plan **seeded + baseline R0**. Later imports (R1, R2…) = **proposal** with "Sync dari MPP" (spec §13.5, step 6d), each sync a new baseline.
 - [ ] C4 Keep MPP sub-tasks under each work type (read-only rows in the Gantt), so the PM's detail is not lost.
 - [ ] C5 Test with L'Oréal R0 end to end: import → Rencana → TV slides 4 and 6.
@@ -80,8 +81,9 @@ Extras, only if management asks later: what changed this week (plan moves, new a
 
 ### Phase F — Presentation v2: infographic, animated, focus by focus
 Goal: the TV tells the week as a story instead of cycling 6 static tables.
+Since 7 Dec this is part of the office-wide TV plan (option C): **`dashBoc/TV-PLAN.md`**. F3–F5 there are steps 2 and 4.
 - [ ] F1 Storyboard (one chat, no code): scenes, what each says in one sentence, how long, what moves. Reviewed with you before building.
-- [ ] F2 Prototype one scene ("project in focus") with real data; agree the visual language (type scale, colour, motion).
+- [x] F2 Prototype with real data (7 Dec): `dashBoc/project/story.html`, 7 scenes ~104 s, techniques from the reference clips in `dashBoc/resources` (bars rising, tiles dropping, rings sweeping, callouts, sliding timeline). Next: your review, then more stories (ISO, HSE).
 - [ ] F3 Build the scene engine: one HTML page, scenes with enter → hold → exit, data-driven order (projects at risk first), same 1920×1080 and 5-minute refresh, `prefers-reduced-motion` fallback.
 - [ ] F4 Scenes:
 
@@ -103,6 +105,51 @@ Rule for the storyboard (F1): the three things management asks for must be reada
 - [ ] G2 Merge to main; Explorer + Rencana on weave.web.id (only with the licence from A2).
 - [ ] G3 Short guide for the PM (MPP → XML → import) and for planners (Rencana, PIC).
 
+### Phase H — Project management in Weave (decided 8 Dec 2026, running now)
+Admins need one place per project to see every task and its timeline, and a way to bring a new MPP revision in. The
+admin's **Daftar Proyek** is a flat list that says little. Owner's decisions (8 Dec): a page per project if it loads
+faster and is more structured; **one task system**; the list gets columns; a new phase, executed now.
+
+Where things stand (read from the repo, 8 Dec):
+- Project Hours knows only the projects of the **uploaded workbook** (`ph_projects`, slots, linked to Weave projects by
+  name in `ph_project_links`); Weave itself has 28 projects. The Explorer, Rencana and the TV therefore show 6.
+- Underneath, the tasks are **already shared**: v10 gives every Weave project the 8 Automation `project_tasks`, v12 hangs
+  the plan on them (their dates and budget hours mirror it), v13 takes hours and approved progress from Weave's own
+  entries on them. Not shared: the list of projects (workbook), the **progress formula** (Daftar Proyek: a plain average
+  per discipline; Project Hours: weighted by allocated hours, so Henkel is 10 % in the list and 12 % on the TV) and the
+  screens (task panel in admin, `/proyek` for Project Hours).
+- The MPP reaches Weave only through the v24 workbook (sheet MPP Data). Once a project's plan is seeded, later uploads
+  are only stored as a "proposal"; **Sync dari MPP** (spec §13.5, step 6d) is not built. C2 (XML import) is not built
+  and waits for C1b.
+- `/proyek` (Explorer, Rencana, Upload, Akses) exists on `feat/project-hours` only; Rencana needs the DHTMLX licence (A2)
+  before G2. Live Supabase already has v11–v17.
+
+- [ ] H1 **Daftar Proyek as a table that says something**: columns Nomor · Klien · Pekerjaan · Progress · Plan finish ·
+  Status; the four row buttons fit (delete was clipped: the column was sized for three before the task button came);
+  no "0%" on a project where nothing was reported; the name without the project number it repeats. UI only.
+  Built 8 Dec (not committed; `briefs/H1.md`): waiting for the `agy` review and your check in the app.
+- [ ] H2 **A page per project, `/proyek/[kode]`**, for every Weave project (not only the workbook's): header (client,
+  status, plan start–finish, allocated vs used hours, progress and where it comes from), the task list (the 8 Automation
+  work types and the project's other tasks: status, approved progress, PIC, plan dates, hours), a read-only timeline
+  (plan vs baseline vs today; no DHTMLX, so it can go live without the licence), hours per person. One new function
+  `ph_project(p_code)` that reads Weave's own tables for that one project. Opened from Daftar Proyek and from `/proyek`.
+  Brief: `briefs/H2.md` (migration v19; v18 is skipped, the withdrawn "v18 merge" must never run).
+  Built 8 Dec (not committed): `supabase/schema-v19-project-page.sql` + `tests/ph-v19.sql` (258 SQL tests pass), `app/proyek/[kode]`,
+  `components/proyek/ProjectPage.tsx`, `lib/projectHours/project.ts`. Linked from Daftar Proyek (the name) and the Explorer drawer.
+  Live: you run v19 in the SQL Editor, then check IFF and one project outside the workbook.
+- [ ] H3 **One task system**: Project Hours takes its projects from Weave (every active project with a plan or Automation
+  hours), not from the workbook's slots; **one progress formula** (each task's approved progress × its allocated hours)
+  in Daftar Proyek, the project page, the Explorer and the TV. The workbook upload stays as a way to bring an MPP plan in.
+- [ ] H4 **"Perbarui referensi MPP"** on the project page (planners): bring a new MPP revision (the v24 workbook today,
+  the XML of C2 later), see per work type what would change, take it row by row ("Sync dari MPP", §13.5 step 6d), each
+  sync a new baseline. This is C3's sync part, moved here.
+  Built 8 Dec (not committed), together with C2: `lib/projectHours/msproject.ts` reads the XML in the browser (own small
+  XML reader; types by Text1 "Weave Tipe", else by name, split tasks folded into one type; Work or assignment hours;
+  resources → Automation people; links between types; Baseline 0). `supabase/schema-v20-mpp-import.sql` (+ `tests/ph-v20.sql`):
+  `ph_mpp_import` (first file = the plan + baseline R0, later files = a proposal), `ph_mpp_latest`, `ph_mpp_sync` (rows
+  taken over, reason mpp_sync, new baseline). Card "Referensi MS Project" on `/proyek/[kode]`. A .mpp is refused with
+  "Save As XML". Tested on the real L'Oréal R3 export (ms-projects/, never committed).
+
 ## 4. Order and size
 
 A (½ day) → B (1 day) → C (3–4 days) → E (2 days) → F (4–5 days) → D (2 days) → G (1 day).
@@ -122,6 +169,9 @@ D can move earlier if people still depend on Excel. F1–F2 (storyboard, prototy
 | 8 | Does the PM accept the 11 MS Project rules? | **Yes** (7 Dec) |
 | 9 | What does management ask every Monday? | Task status, PIC per task, overload (7 Dec) |
 | 10 | Agents | Sonnet 5.5 plans, Opus 5.5 builds, `agy.exe` (Gemini 4 Hydrogen, High) reviews. See `AGENT-WORKFLOW.md` |
+| 11 | A page per project? | **Yes** (8 Dec): `/proyek/[kode]`, if it loads faster and is more structured (phase H) |
+| 12 | Admin project tasks (v7) and Project Hours work types: one or two systems? | **One** (8 Dec), step H3 |
+| 13 | Daftar Proyek | Fixed on this branch; columns Nomor, Klien, Pekerjaan, Progress, Plan finish, Status; no project-type field; no "0%" when nothing was reported (8 Dec) |
 
 ## 6. Backlog (not in a phase yet)
 
