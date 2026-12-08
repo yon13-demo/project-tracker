@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { GitMerge, Pencil, Plus, ToggleLeft, ToggleRight, Trash2, UserPlus, ListTree } from 'lucide-react';
-import { filterPeople, filterProjects, isAdminLike, type ProjectStatusFilter, type RoleFilter } from '@/lib/adminLists';
+import { filterPeople, filterProjects, isAdminLike, projectRow, type ProjectRowStatus, type ProjectStatusFilter, type RoleFilter } from '@/lib/adminLists';
+import { jakartaToday } from '@/lib/attendanceSync';
 import type { ManualGroup } from '@/lib/manualMerge';
 import type { Project } from '@/lib/worklog';
 
@@ -20,12 +21,19 @@ function Segmented<V extends string>({ value, options, onChange }: { value: V; o
   );
 }
 
-export function ProjectList({ t, projects, onCreate, onEdit, onToggleActive, onDelete, onTasks, progressOf }: {
+const SHORT_DATE = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' });
+const shortDate = (iso: string) => SHORT_DATE.format(new Date(iso + 'T00:00:00Z')).replace('.', '');
+const STATUS_CLASS: Record<ProjectRowStatus, string> = { active: 'active', done: 'done', late: 'late', inactive: 'inactive' };
+
+export function ProjectList({ t, projects, onCreate, onEdit, onToggleActive, onDelete, onTasks, progressOf, tasksOf }: {
   t: any; projects: Project[];
   onCreate: () => void; onEdit: (p: Project) => void; onToggleActive: (p: Project) => void; onDelete: (p: Project) => void;
   onTasks?: (p: Project) => void; // open the project's task list (schema v7)
   progressOf?: (p: Project) => number | null;
+  tasksOf?: (p: Project) => { planned_end?: string | null; archived_at?: string | null }[];   // for the plan finish
 }) {
+  const today = jakartaToday();
+  const statusLabel: Record<ProjectRowStatus, string> = { active: t.active, done: t.statusDone, late: t.statusLate, inactive: t.inactive };
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<ProjectStatusFilter>('active');
   const activeCount = projects.filter(p => p.is_active).length;
@@ -46,17 +54,24 @@ export function ProjectList({ t, projects, onCreate, onEdit, onToggleActive, onD
         ]} />
       </div>
       <div className="table-wrap">
-        <table className="list-table">
-          <thead><tr><th className="col-code">{t.projectCode}</th><th>{t.projectCol}</th><th className="col-actions" aria-label={t.actions} /></tr></thead>
+        <table className="list-table projects-table">
+          <thead><tr><th className="col-code">{t.colNumber}</th><th className="col-client">{t.colClient}</th><th>{t.colWork}</th>
+            <th className="col-prog">{t.progress}</th><th className="col-finish">{t.colPlanFinish}</th><th className="col-status">{t.colStatus}</th>
+            <th className="col-actions" aria-label={t.actions} /></tr></thead>
           <tbody>
-            {shown.map(p => (
+            {shown.map(p => { const r = projectRow(p, tasksOf ? tasksOf(p) : [], progressOf ? progressOf(p) : null, today); return (
               <tr key={p.id} className={p.is_active ? '' : 'is-inactive'}>
                 <td className="col-code"><span className="code-badge">{p.project_code}</span></td>
-                <td>
-                  <div className="list-main">{p.name}{!p.is_active && <span className="status-badge inactive">{t.inactive}</span>}
-                    {progressOf && progressOf(p) != null && <span className="progress-chip" title={t.progress}>{Math.round(progressOf(p)! * 100)}%</span>}</div>
-                  {(p.company || p.description) && <div className="list-sub">{[p.company, p.description].filter(Boolean).join(' · ')}</div>}
+                <td className="col-client"><span className="list-client" title={r.client}>{r.client || '–'}</span></td>
+                <td className="col-work">
+                  <a className="list-main list-link" href={`/proyek/${encodeURIComponent(p.project_code)}`} title={`${p.name}: buka halaman proyek`}>{r.work}</a>
+                  {p.description && <div className="list-sub">{p.description}</div>}
                 </td>
+                <td className="col-prog">{r.progress != null
+                  ? <span className="list-prog"><b>{Math.round(r.progress * 100)}%</b><i><s style={{ width: `${Math.round(r.progress * 100)}%` }} /></i></span>
+                  : <span className="list-none" title={t.noProgressYet}>–</span>}</td>
+                <td className="col-finish">{r.planFinish ? <span className={r.status === 'late' ? 'list-late' : ''}>{shortDate(r.planFinish)}</span> : <span className="list-none">–</span>}</td>
+                <td className="col-status"><span className={`status-badge ${STATUS_CLASS[r.status]}`}>{statusLabel[r.status]}</span></td>
                 <td className="col-actions">
                   <div className="list-actions">
                     {onTasks && <button className="btn-action icon" onClick={() => onTasks(p)} title={t.tasksTitle} aria-label={t.tasksTitle}><ListTree size={14} /></button>}
@@ -69,8 +84,8 @@ export function ProjectList({ t, projects, onCreate, onEdit, onToggleActive, onD
                   </div>
                 </td>
               </tr>
-            ))}
-            {!shown.length && <tr><td colSpan={3} className="td-empty">{t.noData}</td></tr>}
+            ); })}
+            {!shown.length && <tr><td colSpan={7} className="td-empty">{t.noData}</td></tr>}
           </tbody>
         </table>
       </div>

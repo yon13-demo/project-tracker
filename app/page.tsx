@@ -64,6 +64,7 @@ const text = {
     search: 'Cari nama atau proyek…', user: 'Nama', date: 'Tanggal',
     hours: 'Jam Kerja', sortBy: 'Urutkan', byName: 'Nama', byDate: 'Tanggal',
     projectList: 'Daftar Proyek', userList: 'Daftar Karyawan', edit: 'Edit',
+    colNumber: 'Nomor', colClient: 'Klien', colWork: 'Pekerjaan', colPlanFinish: 'Plan finish', statusLate: 'Terlambat', noProgressYet: 'Belum ada progress dilaporkan',
     delete: 'Hapus', addUser: 'Tambah karyawan', actions: 'Aksi',
     createAccount: 'Buat akun baru', name: 'Nama lengkap',
     authHint: 'Masukkan username untuk melanjutkan.',
@@ -142,6 +143,7 @@ const text = {
     search: 'Search name or project…', user: 'Name', date: 'Date',
     hours: 'Work Hours', sortBy: 'Sort by', byName: 'Name', byDate: 'Date',
     projectList: 'Project List', userList: 'Employees', edit: 'Edit',
+    colNumber: 'Number', colClient: 'Client', colWork: 'Work', colPlanFinish: 'Plan finish', statusLate: 'Late', noProgressYet: 'No progress reported yet',
     delete: 'Delete', addUser: 'Add employee', actions: 'Actions',
     createAccount: 'Create a new account', name: 'Full name',
     authHint: 'Enter your username to continue.',
@@ -1553,7 +1555,8 @@ function AdminView({
       )}
       <ProjectList t={t} projects={projects} onCreate={onCreate} onEdit={onEdit} onToggleActive={onToggleActive} onDelete={onDelete}
         onTasks={tasks.enabled ? (p: Project) => setTasksProjectId(id => (id === p.id ? null : p.id)) : undefined}
-        progressOf={tasks.enabled ? (p: Project) => progressByProject.get(p.id) ?? null : undefined} />
+        progressOf={tasks.enabled ? (p: Project) => progressByProject.get(p.id) ?? null : undefined}
+        tasksOf={tasks.enabled ? (p: Project) => tasks.tasks.filter(x => x.project_id === p.id) : undefined} />
       {tasks.enabled && tasksProject && (
         <ProjectTasksPanel t={t} project={tasksProject} tasks={tasks.tasks} pendingByTask={pendingByTask} loggedTaskIds={loggedTaskIds}
           onSave={tasks.saveTask} onReorder={tasks.reorder} onDelete={tasks.deleteTask} onSetProgress={tasks.setProgress}

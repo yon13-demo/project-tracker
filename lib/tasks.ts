@@ -14,6 +14,7 @@ export type ProjectTask = {
   id: string; project_id: string; parent_id: string | null; discipline: Discipline;
   wbs: string; name: string; doc_type: string | null; weight: number | null; sort_order: number;
   progress: number; archived_at: string | null;
+  planned_start?: string | null; planned_end?: string | null; budget_hours?: number | null;   // the plan (v12 mirrors Rencana here)
 };
 
 export type ProgressProposal = {
@@ -43,7 +44,7 @@ export function missingRequiredTask(ctx: TaskContext | undefined, d: { category:
   return Boolean(ctx?.requireTask && d.category === 'project' && d.project_id && !d.tasks.length && pickableTasks(ctx, d.project_id).length);
 }
 
-export const TASK_COLUMNS = 'id,project_id,parent_id,discipline,wbs,name,doc_type,weight,sort_order,progress,archived_at';
+export const TASK_COLUMNS = 'id,project_id,parent_id,discipline,wbs,name,doc_type,weight,sort_order,progress,archived_at,planned_start,planned_end,budget_hours';
 export const PROPOSAL_COLUMNS = 'id,task_id,user_id,log_date,from_progress,to_progress,note,status,reviewed_at,review_note,created_at';
 
 export const PROGRESS_STEPS = [0, 0.2, 0.5, 0.8, 1] as const;
