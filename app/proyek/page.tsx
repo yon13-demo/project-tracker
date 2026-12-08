@@ -6,7 +6,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Search, Upload } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Gate, Nav, TABS, type PhAccess, type TabId } from '@/components/proyek/Shell';
-import { filterData, filtersFromParams, filtersToParams, NO_FILTERS, PERIODS, periodOf, periodRange, type Filters, type PeriodPreset, type PhData } from '@/lib/projectHours/explorer';
+import { filterData, filtersFromParams, filtersToParams, fmtDate, NO_FILTERS, PERIODS, periodOf, periodRange, type Filters, type PeriodPreset, type PhData } from '@/lib/projectHours/explorer';
+import { Choices, Menu, summary } from '@/components/proyek/Menu';
+import { readScope, writeScope } from '@/lib/projectHours/scope';
 import { RingkasanTab } from '@/components/proyek/Ringkasan';
 import { ProjectDrawer, ProyekTab } from '@/components/proyek/Proyek';
 import { TimTab } from '@/components/proyek/Tim';
@@ -30,7 +32,10 @@ function Explorer({ access, name }: { access: PhAccess; name: string }) {
     const p = new URLSearchParams(window.location.search);
     const t = p.get('tab');
     if (TABS.some(x => x.id === t)) setTab(t as TabId);
-    setFilters(filtersFromParams(p));
+    const fromUrl = filtersFromParams(p);
+    const kept = readScope();
+    const empty = !fromUrl.project.length && !fromUrl.type.length && !fromUrl.pic.length && !fromUrl.from && !fromUrl.to;
+    setFilters(empty && kept ? { ...fromUrl, project: kept.project, type: kept.type, pic: kept.pic, from: kept.from, to: kept.to } : fromUrl);
     setReady(true);
   }, []);
   useEffect(() => {
@@ -39,6 +44,7 @@ function Explorer({ access, name }: { access: PhAccess; name: string }) {
     if (tab !== 'ringkasan') p.set('tab', tab);
     const qs = p.toString();
     window.history.replaceState(null, '', qs ? `?${qs}` : window.location.pathname);
+    writeScope({ project: filters.project, type: filters.type, pic: filters.pic, from: filters.from, to: filters.to });
   }, [tab, filters, ready]);
 
   const load = useCallback(async (asOf: string) => {
@@ -84,37 +90,43 @@ function Explorer({ access, name }: { access: PhAccess; name: string }) {
   );
 }
 
+// One selection bar for every tab (owner 8 Dec: "the selection seems messy"): Periode (presets, own dates, "data per"),
+// Proyek, Tipe, PIC and Health as compact menus that take several values; what is chosen shows on the button. The same
+// choice is kept for Rencana (scope.ts).
 function FilterBar({ data, filters, set, tab }: { data: PhData; filters: Filters; set: (p: Partial<Filters>) => void; tab: TabId }) {
-  const one = (v: string) => (v ? [v] : []);
-  const pics = data.pics.map(p => p.name);
-  const active = filters.q || filters.project.length || filters.type.length || filters.pic.length || filters.health.length || filters.from || filters.to || filters.asOf;
+  const active = filters.project.length || filters.type.length || filters.pic.length || filters.health.length || filters.from || filters.to || filters.asOf;
+  const preset = periodOf(filters.from, filters.to, data.today);
+  const periodText = preset ? PERIODS.find(x => x.id === preset)!.label : filters.from || filters.to ? `${filters.from ? fmtDate(filters.from) : '…'} – ${filters.to ? fmtDate(filters.to) : '…'}` : 'Semua';
   return (
-    <div className="ph-filters" role="group" aria-label="Filter">
-      <span className="ph-field"><label htmlFor="f-asof">Per tanggal</label>
-        <input id="f-asof" type="date" value={filters.asOf || data.ref_date} onChange={e => set({ asOf: e.target.value === data.ref_date && !filters.asOf ? '' : e.target.value })} /></span>
-      <span className="ph-field"><label htmlFor="f-period">Periode</label>
-        <select id="f-period" value={periodOf(filters.from, filters.to, data.today)} onChange={e => set(e.target.value ? periodRange(e.target.value as PeriodPreset, data.today) : { from: '', to: '' })}>
-          <option value="">{filters.from || filters.to ? 'Tanggal sendiri' : 'Semua'}</option>{PERIODS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select></span>
-      <span className="ph-field"><label htmlFor="f-from">Dari</label><input id="f-from" type="date" value={filters.from} onChange={e => set({ from: e.target.value })} /></span>
-      <span className="ph-field"><label htmlFor="f-to">Sampai</label><input id="f-to" type="date" value={filters.to} onChange={e => set({ to: e.target.value })} /></span>
-      <span className="ph-field"><label htmlFor="f-project">Proyek</label>
-        <select id="f-project" value={filters.project[0] ?? ''} onChange={e => set({ project: one(e.target.value).map(Number) })}>
-          <option value="">Semua</option>{data.projects.map(p => <option key={p.slot} value={p.slot}>{p.name}</option>)}
-        </select></span>
-      <span className="ph-field"><label htmlFor="f-type">Tipe</label>
-        <select id="f-type" value={filters.type[0] ?? ''} onChange={e => set({ type: one(e.target.value).map(Number) })}>
-          <option value="">Semua</option>{data.work_types.map(t => <option key={t.slot} value={t.slot}>{t.name}</option>)}
-        </select></span>
-      <span className="ph-field"><label htmlFor="f-pic">PIC</label>
-        <select id="f-pic" value={filters.pic[0] ?? ''} onChange={e => set({ pic: one(e.target.value) })}>
-          <option value="">Semua</option>{pics.map(p => <option key={p} value={p}>{p}</option>)}
-        </select></span>
-      {tab !== 'proyek' && <span className="ph-field"><label htmlFor="f-health">HEALTH</label>
-        <select id="f-health" value={filters.health[0] ?? ''} onChange={e => set({ health: one(e.target.value) })}>
-          <option value="">Semua</option>{['KRITIS', 'WASPADA', 'ON TRACK', 'Belum mulai'].map(h => <option key={h} value={h}>{h}</option>)}
-        </select></span>}
-      {active && <button className="ph-chip" onClick={() => set(NO_FILTERS)}>Reset filter</button>}
+    <div className="ph-scope" role="group" aria-label="Pilihan">
+      <Menu label="Periode" value={periodText + (filters.asOf ? ` · per ${fmtDate(filters.asOf)}` : '')} active={Boolean(filters.from || filters.to || filters.asOf)} wide>
+        <h4>Periode</h4>
+        <Choices multi={false} items={PERIODS.map(x => ({ value: x.id, label: x.label }))} chosen={preset ? [preset] : []}
+          onChange={v => set(v[0] ? periodRange(v[0] as PeriodPreset, data.today) : { from: '', to: '' })} />
+        <h4>Tanggal sendiri</h4>
+        <div className="row">
+          <label className="f">Dari<input type="date" value={filters.from} onChange={e => set({ from: e.target.value })} /></label>
+          <label className="f">Sampai<input type="date" value={filters.to} onChange={e => set({ to: e.target.value })} /></label>
+        </div>
+        <h4>Data per tanggal</h4>
+        <div className="row">
+          <label className="f">Angka dihitung per<input type="date" value={filters.asOf || data.ref_date}
+            onChange={e => set({ asOf: e.target.value === data.ref_date && !filters.asOf ? '' : e.target.value })} /></label>
+        </div>
+      </Menu>
+      <Menu label="Proyek" value={summary(filters.project.map(sl => data.projects.find(x => x.slot === sl)?.name ?? String(sl)))} active={filters.project.length > 0}>
+        <Choices search items={data.projects.map(x => ({ value: x.slot, label: x.name, hint: x.code ?? undefined }))} chosen={filters.project} onChange={v => set({ project: v })} />
+      </Menu>
+      <Menu label="Tipe" value={summary(filters.type.map(sl => data.work_types.find(x => x.slot === sl)?.name ?? String(sl)))} active={filters.type.length > 0}>
+        <Choices items={data.work_types.map(x => ({ value: x.slot, label: `${x.slot}. ${x.name}` }))} chosen={filters.type} onChange={v => set({ type: v })} />
+      </Menu>
+      <Menu label="PIC" value={summary(filters.pic)} active={filters.pic.length > 0}>
+        <Choices search items={data.pics.map(x => ({ value: x.name, label: x.name }))} chosen={filters.pic} onChange={v => set({ pic: v })} />
+      </Menu>
+      {tab !== 'proyek' && <Menu label="Health" value={summary(filters.health)} active={filters.health.length > 0}>
+        <Choices items={['KRITIS', 'WASPADA', 'ON TRACK', 'Belum mulai'].map(h => ({ value: h, label: h }))} chosen={filters.health} onChange={v => set({ health: v })} />
+      </Menu>}
+      {active ? <button className="ph-chip" onClick={() => set({ ...NO_FILTERS, q: filters.q })}>Reset</button> : null}
     </div>
   );
 }

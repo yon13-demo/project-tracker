@@ -18,6 +18,8 @@ import { bottlenecks, capacity, cellLoad, effortDays, isWorkday, peak, personLoa
 import { buildLayout } from './rencana/layout';
 import LoadBar from './rencana/LoadBar';
 import TaskEditor, { SIGNAL_LABEL, type Signal } from './rencana/TaskEditor';
+import { Choices, Menu, Switch } from './Menu';
+import { readScope, writeScope } from '@/lib/projectHours/scope';
 import SCurve from './rencana/SCurve';
 import Pert from './rencana/Pert';
 import Availability from './rencana/Availability';
@@ -132,6 +134,23 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
   const shown = useMemo(() => (only == null ? data : { ...data, projects: data.projects.filter(p => p.slot === only) }), [data, only]);
   const base = useMemo(() => buildGantt(shown, plans, { flat: group !== 'proyek' }), [shown, plans, group]);
   useEffect(() => { if (only == null) { setCritical(false); setSlackOn(false); } }, [only]);
+  // The selection shared with the Explorer: one project there = this project here; a PIC by name.
+  const scopeRead = useRef(false);
+  useEffect(() => {
+    if (scopeRead.current || !(team ?? []).length && team !== null) return;
+    scopeRead.current = true;
+    const sc = readScope();
+    if (!sc) return;
+    if (sc.project.length === 1 && data.projects.some(p => p.slot === sc.project[0])) setOnly(sc.project[0]);
+    const m = sc.pic.length === 1 ? (team ?? []).find(t => t.name.toLowerCase() === sc.pic[0].toLowerCase()) : undefined;
+    if (m) setPicF(m.id);
+  }, [team, data.projects]);
+  useEffect(() => {
+    if (!scopeRead.current) return;
+    const sc = readScope();
+    const pic = picF && picF !== 'none' ? (team ?? []).find(t => t.id === picF)?.name : undefined;
+    writeScope({ project: only != null ? [only] : [], type: sc?.type ?? [], pic: pic ? [pic] : [], from: sc?.from ?? '', to: sc?.to ?? '' });
+  }, [only, picF, team]);
   useEffect(() => { if (!deadlinesOn) setLockOn(false); }, [deadlinesOn]);
   // Each row carries its own baseline (task.baselines), so it survives every reload of the rows. Dates as Date objects:
   // a row handed back after an edit is not parsed again.
@@ -766,113 +785,87 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
     bump(n => n + 1);
   }
   const lastEdit = (onlyPlan?.changes ?? []).find(c => c.reason === 'edit' || c.reason === 'undo');
+  const layers = [critical && only != null, slackOn && only != null, progLine, deadlinesOn, lockOn, colorBy === 'pic', hoursPanel, loadOn, curveOn && only != null].filter(Boolean).length;
+  const tools = [actionOnly, cutOn].filter(Boolean).length;
   const canUndoSaved = !!lastEdit && lastEdit.reason === 'edit';
 
   return (
     <div className="ph-rg-wrap">
-      <div className="ph-rg-bar ph-rg-views" role="tablist" aria-label="Tampilan">
-        {([['gantt', 'Gantt'], ['avail', 'Ketersediaan'], ['pert', 'PERT']] as const).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={pane === k} className="ph-chip" aria-pressed={pane === k} onClick={() => setPane(k)}>{l}</button>
-        ))}
-        {pane === 'pert' && <span className="ph-rg-seg">
-          <label className="ph-muted" htmlFor="rg-project-pert" style={{ fontSize: 13 }}>Proyek</label>
-          <select id="rg-project-pert" className="ph-rg-select" value={only ?? ''} disabled={pending.length > 0}
-            onChange={e => setOnly(e.target.value ? Number(e.target.value) : null)}>
-            <option value="">Pilih proyek</option>
-            {data.projects.map(p => <option key={p.slot} value={p.slot}>{p.name}</option>)}
-          </select>
-        </span>}
-      </div>
-      {pane === 'gantt' && <>
-      <div className="ph-rg-bar" role="toolbar" aria-label="Tampilan Gantt">
-        <span className="ph-rg-seg" role="group" aria-label="Zoom">
-          {ZOOM.map(z => <button key={z.name} className="ph-chip" aria-pressed={zoom.currentLevel === z.name} onClick={() => zoom.setLevel(z.name)}>{z.label}</button>)}
+      {/* 1. What is shown (owner 8 Dec: one selection, the same as the Explorer's): the view, the project, the PIC, a search */}
+      <div className="ph-scope ph-rg-scope" role="toolbar" aria-label="Pilihan">
+        <span className="ph-rg-seg" role="tablist" aria-label="Tampilan">
+          {([['gantt', 'Gantt'], ['avail', 'Ketersediaan'], ['pert', 'PERT']] as const).map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={pane === k} className="ph-chip" aria-pressed={pane === k} onClick={() => setPane(k)}>{l}</button>
+          ))}
         </span>
-        <button className="ph-chip" onClick={fit} title="Pilih zoom yang memuat semua pekerjaan yang tampil"><Maximize2 size={13} />Pas</button>
-        <button className="ph-chip" onClick={goToday}>Hari ini</button>
-        <span className="ph-rg-seg" role="group" aria-label="Kelompokkan">
-          <span className="ph-muted" style={{ fontSize: 13 }}>Kelompok</span>
-          {(['proyek', 'tim', 'tipe', 'status'] as Group[]).map(g => <button key={g} className="ph-chip" aria-pressed={group === g} onClick={() => setGroup(g)}
-            disabled={pending.length > 0 && group !== g}
-            title={pending.length > 0 ? 'Simpan atau batalkan perubahan dulu' : g === 'tim' ? 'Satu lajur per orang Automation: siapa mengerjakan apa, dan sisa jamnya' : g === 'tipe' ? 'Satu lajur per tipe pekerjaan, lintas proyek' : g === 'status' ? 'Satu lajur per health, dengan kolom status: tenggat, beban PIC dan sinyal' : undefined}>{GROUP_LABEL[g]}</button>)}
-        </span>
-        <span className="ph-rg-seg">
-          <label className="ph-muted" htmlFor="rg-project" style={{ fontSize: 13 }}>Proyek</label>
-          <select id="rg-project" className="ph-rg-select" value={only ?? ''} disabled={pending.length > 0}
-            title={pending.length ? 'Simpan atau batalkan perubahan dulu' : undefined}
-            onChange={e => setOnly(e.target.value ? Number(e.target.value) : null)}>
-            <option value="">Semua</option>
-            {data.projects.map(p => <option key={p.slot} value={p.slot}>{p.name}</option>)}
-          </select>
-        </span>
-        <button className="ph-chip" aria-pressed={critical && only != null} disabled={only == null} onClick={() => setCritical(v => !v)}
-          title={only == null ? 'Pilih satu proyek: jalur kritis dihitung terhadap tanggal selesai proyek itu' : 'Rantai tipe pekerjaan yang menentukan tanggal selesai proyek, dengan slack tiap tipe'}>Jalur kritis</button>
-        <button className="ph-chip" aria-pressed={baseline} onClick={() => setBaseline(v => !v)}>Baseline</button>
-        {canPlan && (
-          <span className="ph-rg-seg" style={{ marginLeft: 'auto' }}>
-            <button className="ph-iconbtn" onClick={undo.undo} disabled={!undo.canUndo} aria-label="Batalkan langkah" title="Batalkan langkah (belum disimpan)"><Undo2 size={15} /></button>
-            <button className="ph-iconbtn" onClick={undo.redo} disabled={!undo.canRedo} aria-label="Ulangi langkah" title="Ulangi langkah"><Redo2 size={15} /></button>
-            <button className="ph-chip" disabled={busy} onClick={solve}
-              title="Hitung ulang semua tanggal plan Weave dari link, constraint dan kalender kerja (hari libur). Dilihat dulu, disimpan dengan Simpan.">Jadwalkan otomatis</button>
-            {onlyPlan?.plan && <>
-              <button className="ph-chip" disabled={busy || pending.length > 0 || !canUndoSaved} onClick={() => call('ph_plan_undo', 'Simpanan terakhir dibatalkan.')}
-                title={lastEdit ? `Simpanan terakhir: ${lastEdit.by ?? ''}, ${new Date(lastEdit.at).toLocaleString('id-ID')}` : 'Belum ada perubahan tersimpan'}><RotateCcw size={14} />Batalkan simpanan</button>
-              <button className="ph-chip" disabled={busy || pending.length > 0}
-                onClick={() => { if (window.confirm(`Jadikan plan ${onlyProject?.name} saat ini sebagai baseline baru? Baseline lama tetap disimpan.`)) call('ph_plan_baseline_take', 'Baseline baru disimpan.'); }}
-                title="Plan saat ini menjadi baseline (garis abu-abu) untuk dibandingkan nanti"><Flag size={14} />Jadikan baseline</button>
-            </>}
-          </span>
-        )}
-      </div>
-      <div className="ph-rg-bar ph-rg-bar2" role="toolbar" aria-label="Filter dan lapisan">
+        <Menu label="Proyek" value={onlyProject ? onlyProject.name : pane === 'pert' ? 'pilih satu' : 'Semua'} active={only != null}>
+          <Choices multi={false} search items={data.projects.map(p => ({ value: p.slot, label: p.name, hint: p.code ?? undefined }))}
+            chosen={only != null ? [only] : []} onChange={v => { if (!pending.length) setOnly(v[0] ?? null); }} />
+          {pending.length > 0 && <p className="ph-menu-note">Simpan atau batalkan perubahan dulu.</p>}
+        </Menu>
+        <Menu label="PIC" value={picF ? (picF === 'none' ? 'Belum ditugaskan' : nameOf.get(picF) ?? '?') : 'Semua'} active={Boolean(picF)}>
+          <Choices multi={false} search items={[...members.map(m => ({ value: m.id, label: m.name })), { value: 'none', label: 'Belum ditugaskan' }]}
+            chosen={picF ? [picF] : []} onChange={v => setPicF(v[0] ?? '')} />
+        </Menu>
         <label className="ph-rg-search"><Search size={14} aria-hidden="true" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari tugas, proyek atau PIC" aria-label="Cari tugas" /></label>
-        <span className="ph-rg-seg">
-          <label className="ph-muted" htmlFor="rg-pic" style={{ fontSize: 13 }}>PIC</label>
-          <select id="rg-pic" className="ph-rg-select" value={picF} onChange={e => setPicF(e.target.value)}>
-            <option value="">Semua</option>
-            {members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-            <option value="none">Belum ditugaskan</option>
-          </select>
-        </span>
-        <span className="ph-rg-seg" role="group" aria-label="Warna bar">
-          <span className="ph-muted" style={{ fontSize: 13 }}>Warna</span>
-          <button className="ph-chip" aria-pressed={colorBy === 'status'} onClick={() => setColorBy('status')}>Status</button>
-          <button className="ph-chip" aria-pressed={colorBy === 'pic'} onClick={() => setColorBy('pic')} title="Satu warna per orang (PIC pertama yang direncanakan)">PIC</button>
-        </span>
-        <span className="ph-rg-seg">
-          <label className="ph-muted" htmlFor="rg-label" style={{ fontSize: 13 }}>Label</label>
-          <select id="rg-label" className="ph-rg-select" value={labelPos} onChange={e => setLabelPos(e.target.value as LabelPos)}>
-            {(Object.keys(LABEL_POS) as LabelPos[]).map(k => <option key={k} value={k}>{LABEL_POS[k]}</option>)}
-          </select>
-        </span>
-        <button className="ph-chip" aria-pressed={progLine} onClick={() => setProgLine(v => !v)}
-          title="Garis merah di hari ini yang membelok ke kiri untuk tipe yang progress-nya tertinggal dari waktunya">Garis progress</button>
-        <button className="ph-chip" aria-pressed={deadlinesOn} onClick={() => setDeadlinesOn(v => !v)}
-          title="Tenggat tiap tipe = selesai di baseline; bagian bar yang melewatinya diarsir merah">Tenggat</button>
-        <button className="ph-chip" aria-pressed={lockOn} disabled={!deadlinesOn || !canPlan} onClick={() => setLockOn(v => !v)}
-          title="Bar yang direncanakan tidak bisa digeser melewati tenggatnya">Kunci tenggat</button>
-        <button className="ph-chip" aria-pressed={slackOn && only != null} disabled={only == null} onClick={() => setSlackOn(v => !v)}
-          title={only == null ? 'Pilih satu proyek: slack dihitung terhadap tanggal selesai proyek itu' : 'Bar putus-putus: berapa hari kerja tiap tipe bisa mundur tanpa menggeser selesai proyek'}>Slack</button>
-        <button className="ph-chip" aria-pressed={hoursPanel} disabled={pending.length > 0} onClick={() => setHoursPanel(v => !v)}
-          title={pending.length ? 'Simpan atau batalkan perubahan dulu' : 'Panel kanan: alokasi, tercatat, sisa dan persen jam'}>Panel jam</button>
-        <button className="ph-chip" aria-pressed={loadOn} disabled={!members.length} onClick={() => { setLoadOn(v => !v); setBnFocus(null); }}
-          title={members.length ? 'Panel bawah: jam rencana tiap orang per hari, merah bila lebih dari jam kerja; bentrok berikutnya; tarik orang ke tipe untuk menugaskan' : 'Daftar tim belum ada (migration v15)'}>
-          <Users size={13} />Beban orang</button>
-        <button className="ph-chip" aria-pressed={effortOn} disabled={!canPlan} onClick={() => setEffortOn(v => !v)}
-          title="Effort-driven: jam alokasi tetap, tiap orang tetap pada lajunya. Tambah PIC → tipe lebih pendek, kurangi → lebih panjang, tambah jam → lebih panjang">Durasi ikut PIC</button>
-        <button className="ph-chip" aria-pressed={actionOnly} onClick={() => setActionOnly(v => !v)}
-          title="Hanya tipe dengan sinyal, yang lewat atau mepet tenggat, atau yang PIC-nya bentrok"><AlertTriangle size={13} />Perlu aksi</button>
-        {canPlan && <span className="ph-rg-seg">
-          <button className="ph-chip" aria-pressed={cutOn} onClick={() => setCutOn(v => !v)}
-            title="Gunting: klik bar tipe yang punya plan Weave untuk menjedanya di hari itu. Jam kerja tetap; selesai bergeser sepanjang jeda."><Scissors size={13} />Gunting</button>
-          {cutOn && <select className="ph-rg-select" value={cutDays} onChange={e => setCutDays(Number(e.target.value))} aria-label="Lama jeda">
-            {[1, 2, 3, 5, 10, 15, 20].map(n => <option key={n} value={n}>jeda {n} hari kerja</option>)}</select>}
-        </span>}
-        <button className="ph-chip" aria-pressed={curveOn && only != null} disabled={only == null} onClick={() => setCurveOn(v => !v)}
-          title={only == null ? 'Pilih satu proyek' : 'Jam kumulatif per minggu: rencana, nilai hasil (alokasi × progress) dan tercatat'}>Kurva S</button>
       </div>
-      </>}
+      {/* 2. The chart: zoom, grouping, layers and tools in menus; saving on the right */}
+      {pane === 'gantt' && (
+        <div className="ph-rg-bar" role="toolbar" aria-label="Gantt">
+          <Menu label="Zoom" value={ZOOM.find(z => z.name === zoom.currentLevel)?.label}>
+            <Choices multi={false} clear={false} items={ZOOM.map(z => ({ value: z.name, label: z.label ?? z.name }))} chosen={zoom.currentLevel ? [zoom.currentLevel] : []}
+              onChange={v => { if (v[0]) zoom.setLevel(v[0]); }} />
+            <div className="row"><button className="ph-chip" onClick={fit} title="Pilih zoom yang memuat semua pekerjaan yang tampil"><Maximize2 size={13} />Pas</button></div>
+          </Menu>
+          <button className="ph-chip" onClick={goToday}>Hari ini</button>
+          <Menu label="Kelompok" value={GROUP_LABEL[group]}>
+            <Choices multi={false} clear={false} items={(['proyek', 'tim', 'tipe', 'status'] as Group[]).map(g => ({ value: g, label: GROUP_LABEL[g],
+              hint: g === 'tim' ? 'satu lajur per orang' : g === 'tipe' ? 'lintas proyek' : g === 'status' ? 'dengan kolom status' : undefined }))}
+              chosen={[group]} onChange={v => { if (v[0] && !pending.length) setGroup(v[0]); }} />
+            {pending.length > 0 && <p className="ph-menu-note">Simpan atau batalkan perubahan dulu.</p>}
+          </Menu>
+          <Menu label="Lapisan" value={layers ? `${layers} aktif` : undefined} active={layers > 0} wide>
+            <h4>Di bar</h4>
+            <Switch on={baseline} onChange={setBaseline} label="Baseline" hint="garis abu-abu di bawah bar" />
+            <Switch on={critical && only != null} disabled={only == null} onChange={setCritical} label="Jalur kritis" hint={only == null ? 'pilih satu proyek' : 'dengan kolom slack'} />
+            <Switch on={slackOn && only != null} disabled={only == null} onChange={setSlackOn} label="Slack" hint={only == null ? 'pilih satu proyek' : 'bar putus-putus setelah tiap tipe'} />
+            <Switch on={progLine} onChange={setProgLine} label="Garis progress" hint="belok kiri = tertinggal" />
+            <Switch on={deadlinesOn} onChange={setDeadlinesOn} label="Tenggat" hint="finish baseline; lewat = diarsir" />
+            <Switch on={lockOn} disabled={!deadlinesOn || !canPlan} onChange={setLockOn} label="Kunci tenggat" hint="bar berhenti di tenggatnya" />
+            <Switch on={colorBy === 'pic'} onChange={v => setColorBy(v ? 'pic' : 'status')} label="Warna per PIC" hint="bukan per status" />
+            <h4>Label bar</h4>
+            <Choices multi={false} clear={false} items={(Object.keys(LABEL_POS) as LabelPos[]).map(k => ({ value: k, label: LABEL_POS[k] }))} chosen={[labelPos]}
+              onChange={v => { if (v[0]) setLabelPos(v[0]); }} />
+            <h4>Panel</h4>
+            <Switch on={hoursPanel} disabled={pending.length > 0} onChange={setHoursPanel} label="Panel jam" hint="kanan: alokasi, tercatat, sisa, %" />
+            <Switch on={loadOn} disabled={!members.length} onChange={v => { setLoadOn(v); setBnFocus(null); }} label="Beban orang" hint="bawah: jam per orang per hari, bentrok" />
+            <Switch on={curveOn && only != null} disabled={only == null} onChange={setCurveOn} label="Kurva S" hint={only == null ? 'pilih satu proyek' : 'rencana, nilai hasil, tercatat'} />
+          </Menu>
+          <Menu label="Alat" value={tools ? `${tools} aktif` : undefined} active={tools > 0} wide>
+            <Switch on={actionOnly} onChange={setActionOnly} label="Hanya yang perlu aksi" hint="sinyal, lewat/mepet tenggat, PIC bentrok" />
+            {canPlan && <Switch on={effortOn} onChange={setEffortOn} label="Durasi ikut PIC" hint="tambah PIC → lebih pendek" />}
+            {canPlan && <Switch on={cutOn} onChange={setCutOn} label="Gunting" hint="klik bar untuk menjedanya" />}
+            {canPlan && cutOn && <label className="f">Lama jeda<select value={cutDays} onChange={e => setCutDays(Number(e.target.value))}>
+              {[1, 2, 3, 5, 10, 15, 20].map(n => <option key={n} value={n}>{n} hari kerja</option>)}</select></label>}
+          </Menu>
+          {canPlan && (
+            <span className="ph-rg-seg" style={{ marginLeft: 'auto' }}>
+              <button className="ph-iconbtn" onClick={undo.undo} disabled={!undo.canUndo} aria-label="Batalkan langkah" title="Batalkan langkah (belum disimpan)"><Undo2 size={15} /></button>
+              <button className="ph-iconbtn" onClick={undo.redo} disabled={!undo.canRedo} aria-label="Ulangi langkah" title="Ulangi langkah"><Redo2 size={15} /></button>
+              <button className="ph-chip" disabled={busy} onClick={solve}
+                title="Hitung ulang semua tanggal plan Weave dari link, constraint dan kalender kerja (hari libur). Dilihat dulu, disimpan dengan Simpan.">Jadwalkan otomatis</button>
+              {onlyPlan?.plan && <>
+                <button className="ph-chip" disabled={busy || pending.length > 0 || !canUndoSaved} onClick={() => call('ph_plan_undo', 'Simpanan terakhir dibatalkan.')}
+                  title={lastEdit ? `Simpanan terakhir: ${lastEdit.by ?? ''}, ${new Date(lastEdit.at).toLocaleString('id-ID')}` : 'Belum ada perubahan tersimpan'}><RotateCcw size={14} />Batalkan simpanan</button>
+                <button className="ph-chip" disabled={busy || pending.length > 0}
+                  onClick={() => { if (window.confirm(`Jadikan plan ${onlyProject?.name} saat ini sebagai baseline baru? Baseline lama tetap disimpan.`)) call('ph_plan_baseline_take', 'Baseline baru disimpan.'); }}
+                  title="Plan saat ini menjadi baseline (garis abu-abu) untuk dibandingkan nanti"><Flag size={14} />Jadikan baseline</button>
+              </>}
+            </span>
+          )}
+        </div>
+      )}
       {pending.length > 0 && (
         <div className="ph-note warn ph-rg-pending" role="status">
           <div>

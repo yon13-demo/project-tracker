@@ -64,7 +64,7 @@ export const TABS = [
 export type TabId = typeof TABS[number]['id'];
 
 export function Nav({ tab, onTab, name, access, children }: {
-  tab?: TabId | 'upload' | 'akses' | 'rencana'; onTab?: (t: TabId) => void; name: string; access: PhAccess; children?: React.ReactNode;
+  tab?: TabId | 'upload' | 'akses' | 'rencana' | 'mpp'; onTab?: (t: TabId) => void; name: string; access: PhAccess; children?: React.ReactNode;
 }) {
   const [theme, toggle] = useTheme();
   return (
@@ -76,7 +76,10 @@ export function Nav({ tab, onTab, name, access, children }: {
             ? <button key={t.id} className="ph-tab" aria-current={tab === t.id ? 'page' : undefined} onClick={() => onTab(t.id)}>{t.label}</button>
             : <a key={t.id} className="ph-tab" href={`/proyek?tab=${t.id}`} style={{ textDecoration: 'none' }}>{t.label}</a>
         ))}
+        {/* the views above, the planning below: Rencana (Gantt) and MS Project (the PM's file, both ways) */}
+        {access.can_view && <span className="ph-tab-sep" aria-hidden="true" />}
         {access.can_view && <a className="ph-tab" href="/proyek/rencana" aria-current={tab === 'rencana' ? 'page' : undefined} style={{ textDecoration: 'none' }}>Rencana</a>}
+        {access.can_view && <a className="ph-tab" href="/proyek/mpp" aria-current={tab === 'mpp' ? 'page' : undefined} style={{ textDecoration: 'none' }}>MS Project</a>}
         {access.is_admin && <a className="ph-tab" href="/proyek/akses" aria-current={tab === 'akses' ? 'page' : undefined} style={{ textDecoration: 'none' }}>Akses</a>}
       </div>
       <div className="ph-nav-tools">
@@ -85,7 +88,7 @@ export function Nav({ tab, onTab, name, access, children }: {
           {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
         </button>
         <span className="ph-avatar" title={name}>{initials(name)}</span>
-        {access.can_upload && tab !== 'upload' && <a className="ph-btn ph-btn-primary" href="/proyek/upload"><Upload size={15} />Upload</a>}
+        {access.can_upload && tab !== 'upload' && <a className="ph-btn" href="/proyek/upload" title="Upload workbook Excel Project Hour Tracker"><Upload size={15} />Upload Excel</a>}
         <button className="ph-iconbtn" onClick={() => supabase.auth.signOut()} aria-label="Keluar" title="Keluar"><LogOut size={15} /></button>
       </div>
     </nav>

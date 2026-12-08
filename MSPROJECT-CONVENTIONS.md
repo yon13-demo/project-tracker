@@ -36,3 +36,34 @@ Weave imports the plan from **MS Project XML** (File → Save As → XML Format)
 - Weave Rencana becomes the master of dates, links, hours and PICs (R0 stays as the baseline).
 - A new revision (R1, R2…) imported later is shown as **"MPP berbeda"** and taken over row by row with "Sync dari MPP".
 - % complete in MS Project is not read after R0: progress comes from Weave (approved progress).
+
+## Both ways on one page: Weave → MS Project (8 Dec 2026)
+
+Weave's page **Project Hours → MS Project** (`/proyek/mpp`) takes one XML from MS Project and works both ways. No Excel
+mapping is needed any more: the 8 types are found by their names (rule 2) or by Text1 "Weave Tipe" (rule 4).
+
+1. **Save as XML** (once per revision): MS Project → File → Save As → Browse → *Save as type: XML Format (*.xml)* → Save.
+   A `.mpp` cannot be read in the browser; the page says so when one is dropped.
+2. **Drop the XML** on the page. Every project in it is listed (one per file, or the master schedule with all of them),
+   matched to its Weave project by its number, by the name Weave remembered last time, or by its name; a planner can
+   change the match and pick a task for a type by hand. Weave remembers both for the next file (schema v23).
+   Files that do not follow rule 2 yet are read with the template's names: *Automation Programming* = PLC + HMI,
+   *FAT* = FAT, the *Commissioning* summary = Test and Commissioning (marked "tebakan" until confirmed).
+3. **MS Project → Weave**: a project without a Weave plan gets its plan from the file (Baseline 0 = R0); otherwise the
+   planner ticks the types to take over.
+4. **Weave → MS Project**: Weave writes its plan into **the PM's own file** and the page downloads it as
+   `<name>_Weave_<yyyymmdd>.xml`. Only what differs changes; everything else stays byte for byte. Per type:
+   - dates and duration (moved tasks get *Start No Earlier Than*, as MS Project does when a date is typed), counted in the
+     file's own calendar (the PM's files work all 7 days);
+   - the deadline (= Weave's baseline finish) on the task that ends last;
+   - PICs and hours: Weave's PICs replace the Automation people on the task (other resources stay), missing people are
+     added as resources;
+   - Text1 "Weave Tipe" on the mapped tasks, and four columns with Weave's plan: **Weave Mulai** (Start10),
+     **Weave Selesai** (Finish10), **Weave PIC** (Text10), **Weave Jam** (Number10).
+   A task **already started in MS Project** (it has an actual start) keeps its dates and its people: MS Project ignores
+   new dates there and drops the progress when people are added (checked in MS Project 2016+ on 8 Dec 2026). Weave's
+   plan for such a task is in the Weave columns.
+5. **Open it in MS Project**: File → Open → *XML Format* → the `_Weave_` file → *As a new project*. Show the Weave columns
+   with Insert Column, check, then **File → Save As** as the next revision (`…_R2.mpp`).
+
+Checked on the real Henkel file: written by the page, opened in MS Project, saved as .mpp.
