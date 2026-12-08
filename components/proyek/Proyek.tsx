@@ -113,7 +113,10 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
           <span className="ph-code">{[p.code, p.client].filter(Boolean).join(' · ') || 'Belum disambungkan ke project Weave'}</span>
           <h2 className="ph-title" style={{ fontSize: 30 }}>{p.name}</h2>
         </div>
-        <Status value={p.health} />
+        <div className="ph-head-actions">
+          {p.code && <a className="ph-btn ph-btn-sm" href={`/proyek/${encodeURIComponent(p.code)}`}>Halaman proyek</a>}
+          <Status value={p.health} />
+        </div>
       </div>
       <div className="ph-grid ph-g3" style={{ gap: 8 }}>
         <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Progress</div><div style={{ fontSize: 24, fontWeight: 600 }}>{fmtPctF(p.progress)}</div></div>

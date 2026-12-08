@@ -321,3 +321,42 @@
 .ph-rg .ph-lane b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ph-rg .ph-lane-meta { font-size: 12px; color: var(--ph-muted, #575655); white-space: nowrap; }
 .ph-rg .ph-av { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .02em; line-height: 1; }
+
+/* One project's page, /proyek/[kode] (REWORK-PLAN H2) */
+.ph-back { display: inline-flex; align-items: center; gap: 6px; margin: 0 4px 12px; font-size: 13px; color: var(--ph-muted); text-decoration: none; }
+.ph-back:hover { color: var(--ph-ink); }
+.ph-pp-title { font-size: 32px; overflow-wrap: anywhere; }
+.ph-pp { display: flex; flex-direction: column; gap: 16px; }
+.ph-pp > .ph-head, .ph-pp > .ph-back { margin-bottom: 0; }
+.ph-pp-kpis .ph-kpi-foot b { color: var(--ph-ink); font-weight: 600; }
+.ph-pp-dates { font-size: 22px; }
+.ph-pp-signal { margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: var(--ph-card-2); color: var(--ph-red); font-weight: 600; }
+.ph-pp-plan { position: absolute; top: 3px; height: 12px; border-radius: 99px; background: color-mix(in srgb, var(--ph-ink) 18%, transparent); overflow: hidden; }
+.ph-pp-plan i { display: block; height: 100%; background: var(--ph-ink); }
+.ph-pp-plan.late { background: color-mix(in srgb, var(--ph-red) 22%, transparent); }
+.ph-pp-plan.late i { background: var(--ph-red); }
+.ph-pp-plan.done i { background: var(--ph-green); }
+.ph-pp-base { position: absolute; top: 17px; height: 3px; border-radius: 2px; background: var(--ph-muted); opacity: .55; }
+.ph-pp-key-plan { background: var(--ph-ink); }
+.ph-pp-key-late { background: var(--ph-red); }
+.ph-pp-key-base { height: 3px !important; background: var(--ph-muted); vertical-align: 2px !important; }
+.ph-pp-weeks td { padding-top: 5px; padding-bottom: 5px; }
+.ph-pp-cell { display: inline-block; min-width: 34px; padding: 3px 6px; border-radius: 6px; text-align: right;
+  background: color-mix(in srgb, var(--ph-ink) calc(var(--a, 0) * 22%), transparent); font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .ph-pp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ph-pp-title { font-size: 26px; }
+  .ph-gantt-row, .ph-gantt-axis { grid-template-columns: 110px minmax(0, 1fr); }
+  .ph-pp .ph-gantt-month.minor { display: none; }
+}
+@media (max-width: 460px) { .ph-pp-kpis { grid-template-columns: minmax(0, 1fr); } }
+/* Referensi MS Project on a project's page (C2 + H4) */
+.ph-mpp { display: flex; flex-direction: column; gap: 12px; }
+.ph-mpp .ph-card-title { margin-bottom: 0; }
+.ph-mpp-preview { display: flex; flex-direction: column; gap: 12px; }
+.ph-mpp-root { display: flex; flex-direction: column; gap: 4px; max-width: 640px; }
+.ph-mpp-root select { width: 100%; }
+.ph-mpp-missing td { color: var(--ph-muted); }
+.ph-mpp-new { color: var(--ph-ink); font-weight: 600; }
+.ph-mpp-facts { margin: 0; padding-left: 18px; font-size: 13px; }
+.ph-mpp-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 10px; }

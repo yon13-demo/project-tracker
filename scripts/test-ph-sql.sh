@@ -36,6 +36,10 @@ run supabase/schema-v16-tv-team.sql
 run supabase/schema-v16-tv-team.sql   # must be safe to run again
 run supabase/schema-v17-tv-load.sql
 run supabase/schema-v17-tv-load.sql   # must be safe to run again
+run supabase/schema-v19-project-page.sql   # v18 is skipped on purpose (withdrawn draft)
+run supabase/schema-v19-project-page.sql   # must be safe to run again
+run supabase/schema-v20-mpp-import.sql
+run supabase/schema-v20-mpp-import.sql   # must be safe to run again
 run supabase/tests/helpers.sql
 run supabase/tests/ph-security.sql
 run supabase/tests/ph-rules.sql
@@ -45,6 +49,8 @@ run supabase/tests/ph-v14.sql
 run supabase/tests/ph-v15.sql
 run supabase/tests/ph-v16.sql
 run supabase/tests/ph-v17.sql
+run supabase/tests/ph-v19.sql
+run supabase/tests/ph-v20.sql
 
 WORKBOOK=$(ls ms-projects/Project_Hour_Tracker_Dashboard_Automation_v23.xlsx ../dashBoc/Project_Hour_Tracker_Dashboard_Automation_v23.xlsx 2>/dev/null | head -1 || true)
 if [ -n "$WORKBOOK" ] && [ -f ms-projects/ph-v23-expected.json ]; then

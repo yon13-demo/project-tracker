@@ -142,7 +142,7 @@ function SignIn() {
   );
 }
 
-function NoAccess({ access, need }: { access: PhAccess; need: 'view' | 'upload' | 'admin' }) {
+function NoAccess({ access, need }: { access: PhAccess; need: 'view' | 'upload' | 'admin' | 'project' }) {
   const text = need === 'admin' ? 'Halaman ini hanya untuk admin Weave.'
     : !access.badge_known ? 'Nomor badge Anda belum tersambung ke akun Weave ini. Sinkronisasi absensi mengisinya otomatis (untuk email yang sama di sistem absensi); bila belum, hubungi admin Weave.'
     : need === 'upload' ? 'Badge Anda belum diberi izin upload. Hubungi admin Weave.'
@@ -163,13 +163,15 @@ function NoAccess({ access, need }: { access: PhAccess; need: 'view' | 'upload' 
 }
 
 // Renders children only for people allowed in; everyone else gets sign-in or a clear reason.
-export function Gate({ need, children }: { need: 'view' | 'upload' | 'admin'; children: (access: PhAccess, name: string) => React.ReactNode }) {
+// 'project': one project's page (/proyek/[kode]): Project Hours viewers and Weave admins, as ph_project (schema v19).
+export function Gate({ need, children }: { need: 'view' | 'upload' | 'admin' | 'project'; children: (access: PhAccess, name: string) => React.ReactNode }) {
   const state = useProyekAccess();
   useTheme();
   if (state.status === 'loading') return <div className="ph-wrap"><div className="ph-skeleton" style={{ height: 56, borderRadius: 999, marginBottom: 28 }} /><div className="ph-grid ph-g4">{[0, 1, 2, 3].map(i => <div key={i} className="ph-skeleton" />)}</div></div>;
   if (state.status === 'signed-out') return <SignIn />;
   if (state.status === 'error') return <div className="ph-center"><div className="ph-card"><h1 className="ph-title" style={{ fontSize: 26 }}>Tidak bisa dibuka</h1><p className="ph-muted">{state.message}</p></div></div>;
-  const ok = need === 'admin' ? state.access.is_admin : need === 'upload' ? state.access.can_upload : state.access.can_view;
+  const ok = need === 'admin' ? state.access.is_admin : need === 'upload' ? state.access.can_upload
+    : need === 'project' ? state.access.can_view || state.access.is_admin : state.access.can_view;
   if (!ok) return <NoAccess access={state.access} need={need} />;
   return <>{children(state.access, state.name)}</>;
 }

@@ -55,6 +55,7 @@ create table public.projects (
   name text not null,
   description text not null default '',
   company text not null default '',
+  is_active boolean not null default true,          -- Weave v2 (read by v19's ph_project)
   created_by uuid references public.profiles(id),
   created_at timestamptz not null default now()
 );

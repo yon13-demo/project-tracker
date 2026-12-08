@@ -1,0 +1,232 @@
+// MS Project XML → the 8 Automation work types of one Weave project (REWORK-PLAN steps C2 and H4).
+// The PM saves the plan as XML (File → Save As → XML Format); a .mpp is MS Project's closed binary format and is not read.
+// What the file should look like: MSPROJECT-CONVENTIONS.md. Files that do not follow it yet (no project number, a type split
+// over two tasks, hours only on assignments) are still read: every choice made here is shown in the preview before saving.
+// Plain TypeScript (no DOMParser), so the same code runs in the browser and in the tests.
+
+// ─── A small XML reader (MS Project's export is machine-written and regular) ───────
+export type XNode = { name: string; attrs: Record<string, string>; children: XNode[]; text: string };
+
+const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e: string) => {
+  const k = e.toLowerCase();
+  if (k === 'amp') return '&'; if (k === 'lt') return '<'; if (k === 'gt') return '>'; if (k === 'quot') return '"'; if (k === 'apos') return "'";
+  return String.fromCodePoint(k.startsWith('#x') ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10));
+});
+const local = (n: string) => n.slice(n.indexOf(':') + 1);
+
+export function parseXml(src: string): XNode {
+  const s = src.replace(/^﻿/, '');
+  if (!/^\s*</.test(s)) throw new Error('Bukan file XML.');
+  const root: XNode = { name: '#root', attrs: {}, children: [], text: '' };
+  const stack: XNode[] = [root];
+  let i = 0;
+  while (i < s.length) {
+    const lt = s.indexOf('<', i);
+    const text = lt < 0 ? s.slice(i) : s.slice(i, lt);
+    if (text.trim()) stack[stack.length - 1].text += decode(text);
+    if (lt < 0) break;
+    if (s.startsWith('<!--', lt)) { i = s.indexOf('-->', lt) + 3; if (i < 3) throw new Error('XML rusak (komentar tidak ditutup).'); continue; }
+    if (s.startsWith('<![CDATA[', lt)) { const e = s.indexOf(']]>', lt); if (e < 0) throw new Error('XML rusak (CDATA).'); stack[stack.length - 1].text += s.slice(lt + 9, e); i = e + 3; continue; }
+    if (s.startsWith('<?', lt) || s.startsWith('<!', lt)) { i = s.indexOf('>', lt) + 1; if (i < 1) throw new Error('XML rusak.'); continue; }
+    const gt = s.indexOf('>', lt);
+    if (gt < 0) throw new Error('XML rusak (tag tidak ditutup).');
+    const tag = s.slice(lt + 1, gt);
+    i = gt + 1;
+    if (tag.startsWith('/')) {
+      const n = local(tag.slice(1).trim()), top = stack.pop();
+      if (!top || top.name !== n || !stack.length) throw new Error(`XML rusak (</${n}> tidak cocok).`);
+      continue;
+    }
+    const self = tag.endsWith('/');
+    const body = self ? tag.slice(0, -1) : tag;
+    const m = /^\s*([^\s/>]+)/.exec(body);
+    if (!m) throw new Error('XML rusak (tag kosong).');
+    const node: XNode = { name: local(m[1]), attrs: {}, children: [], text: '' };
+    for (const a of body.slice(m[0].length).matchAll(/([^\s=]+)\s*=\s*("([^"]*)"|'([^']*)')/g)) node.attrs[local(a[1])] = decode(a[3] ?? a[4] ?? '');
+    stack[stack.length - 1].children.push(node);
+    if (!self) stack.push(node);
+  }
+  if (stack.length !== 1) throw new Error(`XML rusak (<${stack[stack.length - 1].name}> tidak ditutup).`);
+  const top = root.children[0];
+  if (!top) throw new Error('XML kosong.');
+  for (const n of [top]) n.text = n.text.trim();
+  const trim = (n: XNode) => { n.text = n.text.trim(); n.children.forEach(trim); };
+  trim(top);
+  return top;
+}
+const kid = (n: XNode | undefined, name: string) => n?.children.find(c => c.name === name);
+const kids = (n: XNode | undefined, name: string) => n?.children.filter(c => c.name === name) ?? [];
+const txt = (n: XNode | undefined, name: string) => kid(n, name)?.text ?? '';
+
+// ─── The file ───────────────────────────────────────────────────────────────
+export type LinkType = 'FF' | 'FS' | 'SF' | 'SS';
+export type MsTask = {
+  uid: number; id: number; name: string; wbs: string; outline: number; summary: boolean; parent: number | null;
+  start: string | null; finish: string | null; work: number; text1: string;
+  baseline: { start: string | null; finish: string | null; work: number } | null;
+  preds: { uid: number; type: LinkType; lagDays: number }[]; resources: string[];
+};
+export type MsFile = { title: string; savedAt: string | null; revision: string | null; fileName: string; tasks: MsTask[] };
+
+const TEXT1 = '188743731';                      // MS Project's field id of Text1 ("Weave Tipe", rule 4)
+const LINK: Record<string, LinkType> = { 0: 'FF', 1: 'FS', 2: 'SF', 3: 'SS' };
+const day = (v: string) => (/^\d{4}-\d\d-\d\d/.test(v) ? v.slice(0, 10) : null);
+// "PT40H0M0S" (also "P2DT4H…", days of 8 h) → hours
+export function durationHours(v: string): number {
+  const m = /^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(v.trim());
+  if (!m) return 0;
+  return Math.round(((+(m[1] ?? 0)) * 8 + (+(m[2] ?? 0)) + (+(m[3] ?? 0)) / 60 + (+(m[4] ?? 0)) / 3600) * 100) / 100;
+}
+export function revisionOf(fileName: string): string | null {
+  const m = /(?:^|[\s_\-\[\]()])R(\d{1,2})(?=$|[\s_.\-\[\]()])/i.exec(fileName.replace(/\.xml$/i, ''));
+  return m ? `R${+m[1]}` : null;
+}
+
+export function readMsProject(xml: string, fileName: string): MsFile {
+  const p = parseXml(xml);
+  if (p.name !== 'Project' || !kid(p, 'Tasks')) throw new Error('Ini bukan file XML MS Project. Di MS Project: File → Save As → XML Format.');
+  const resources = new Map(kids(kid(p, 'Resources'), 'Resource').map(r => [txt(r, 'UID'), txt(r, 'Name').trim()]));
+  const byTask = new Map<string, { res: string; work: number }[]>();
+  for (const a of kids(kid(p, 'Assignments'), 'Assignment')) {
+    const t = txt(a, 'TaskUID');
+    byTask.set(t, [...(byTask.get(t) ?? []), { res: resources.get(txt(a, 'ResourceUID')) ?? '', work: durationHours(txt(a, 'Work')) }]);
+  }
+  const stack: MsTask[] = [];
+  const tasks: MsTask[] = [];
+  for (const t of kids(kid(p, 'Tasks'), 'Task')) {
+    if (txt(t, 'IsNull') === '1') continue;
+    const uid = +txt(t, 'UID'), outline = +txt(t, 'OutlineLevel') || 0;
+    while (stack.length && stack[stack.length - 1].outline >= outline) stack.pop();
+    const asg = byTask.get(String(uid)) ?? [];
+    const work = durationHours(txt(t, 'Work')) || asg.reduce((s, a) => s + a.work, 0);
+    const b0 = kids(t, 'Baseline').find(b => (txt(b, 'Number') || '0') === '0');
+    const task: MsTask = {
+      uid, id: +txt(t, 'ID') || 0, name: txt(t, 'Name').trim(), wbs: txt(t, 'WBS') || txt(t, 'OutlineNumber'), outline,
+      summary: txt(t, 'Summary') === '1', parent: stack.length ? stack[stack.length - 1].uid : null,
+      start: day(txt(t, 'Start')), finish: day(txt(t, 'Finish')), work: Math.round(work * 100) / 100,
+      text1: kids(t, 'ExtendedAttribute').find(e => txt(e, 'FieldID') === TEXT1)?.children.find(c => c.name === 'Value')?.text.trim() ?? '',
+      baseline: b0 && (day(txt(b0, 'Start')) || day(txt(b0, 'Finish'))) ? { start: day(txt(b0, 'Start')), finish: day(txt(b0, 'Finish')), work: durationHours(txt(b0, 'Work')) } : null,
+      preds: kids(t, 'PredecessorLink').map(l => ({ uid: +txt(l, 'PredecessorUID'), type: LINK[txt(l, 'Type')] ?? 'FS', lagDays: Math.round((+txt(l, 'LinkLag') || 0) / 4800) })),
+      resources: [...new Set(asg.map(a => a.res).filter(Boolean))],
+    };
+    tasks.push(task);
+    stack.push(task);
+  }
+  return { title: txt(p, 'Title') || txt(p, 'Name'), savedAt: txt(p, 'LastSaved') || null, revision: revisionOf(fileName), fileName, tasks };
+}
+
+// ─── Which part of the file is this project ─────────────────────────────────────────
+// Rule 1: each project's level-1 name starts with its Weave project number. Without that, the planner picks a summary.
+export function findRoots(f: MsFile, code: string) {
+  const c = code.trim();
+  const byCode = (n: string) => Boolean(c) && new RegExp(`^\\W*${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\d)`).test(n);
+  return f.tasks.filter(t => t.summary && t.outline >= 1 && t.outline <= 3)
+    .map((t, i) => ({ uid: t.uid, name: t.name, wbs: t.wbs, outline: t.outline, byCode: byCode(t.name), i }))
+    .sort((a, b) => Number(b.byCode) - Number(a.byCode) || a.outline - b.outline || a.i - b.i)
+    .map(({ i: _i, ...r }) => r);
+}
+
+// ─── The 8 work types ───────────────────────────────────────────────────────
+export const WEAVE_TYPES = ['Panel Arrangement & Wiring Diagram', 'IO List & Load List', 'Item List & Automation Configuration',
+  'Function Analysis', 'PLC Programming', 'HMI Programming', 'FAT', 'Test and Commissioning'];
+const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+// The type names, and the parts a file may split a type into (the L'Oréal R3 export: "Panel Arrangment", "Wiring Diagram" …).
+const ALIASES: Record<string, number> = {
+  panelarrangementwiringdiagram: 1, panelarrangement: 1, panelarrangment: 1, wiringdiagram: 1,
+  iolistloadlist: 2, iolist: 2, loadlist: 2,
+  itemlistautomationconfiguration: 3, itemlist: 3, automationconfiguration: 3,
+  functionanalysis: 4, functionalanalysis: 4,
+  plcprogramming: 5, hmiprogramming: 6,
+  fat: 7, factoryacceptancetest: 7,
+  testandcommissioning: 8, testcommissioning: 8,
+};
+export type Person = { id: string; full_name: string; name: string };
+export type MsTypeRow = {
+  slot: number; name: string; start: string | null; finish: string | null; hours: number;
+  people: string[]; names: string[]; unknown: string[]; tasks: number[]; detail: number[]; fileNames: string[];
+};
+export type MsMapping = {
+  root: number; types: MsTypeRow[]; links: { from: number; to: number; type: LinkType; lag: number }[];
+  baseline: { slot: number; start: string | null; finish: string | null; hours: number }[] | null;
+  missing: number[]; unknown: string[];
+};
+
+export function matchPerson(name: string, team: Person[]): Person | null {
+  const k = name.trim().toLowerCase();
+  if (!k) return null;
+  return team.find(p => p.name.toLowerCase() === k || p.full_name.toLowerCase() === k)
+    ?? team.find(p => p.full_name.toLowerCase().split(/\s+/)[0] === k) ?? null;
+}
+
+// The types under root: by Weave Tipe (Text1 = 1..8) first, else by name; a name match only counts inside the
+// "… Automation …" design summary when there is one (FAT and Commissioning also exist as general summaries, rule 2).
+// A task that is a type takes its sub-tasks along as detail; several tasks of one type become one: earliest start to
+// latest finish, hours added.
+export function mapTypes(f: MsFile, root: number, team: Person[]): MsMapping {
+  const byUid = new Map(f.tasks.map(t => [t.uid, t]));
+  const under = (t: MsTask, top: number) => { for (let p = t.parent; p != null; p = byUid.get(p)?.parent ?? null) if (p === top) return true; return false; };
+  const inRoot = f.tasks.filter(t => under(t, root));
+  const design = inRoot.find(t => t.summary && /automation/i.test(t.name));
+  const slotOf = new Map<number, number>();
+  for (const t of inRoot) {
+    if (t.parent != null && [...slotOf.keys()].some(u => under(t, u))) continue;          // detail of a type
+    const n = Number(t.text1);
+    const s = Number.isInteger(n) && n >= 1 && n <= 8 ? n : (!design || t.uid === design.uid || under(t, design.uid)) ? ALIASES[key(t.name)] : undefined;
+    if (s) slotOf.set(t.uid, s);
+  }
+  const typeOfUid = (uid: number): number | undefined => {
+    if (slotOf.has(uid)) return slotOf.get(uid);
+    for (const [u, s] of slotOf) { const t = byUid.get(uid); if (t && under(t, u)) return s; }
+    return undefined;
+  };
+  const rows: MsTypeRow[] = WEAVE_TYPES.map((name, i) => {
+    const slot = i + 1;
+    const own = inRoot.filter(t => slotOf.get(t.uid) === slot);
+    const detail = inRoot.filter(t => !slotOf.has(t.uid) && own.some(o => under(t, o.uid)));
+    const starts = own.map(t => t.start).filter((x): x is string => Boolean(x)).sort();
+    const finishes = own.map(t => t.finish).filter((x): x is string => Boolean(x)).sort();
+    const names = [...new Set([...own, ...detail].flatMap(t => t.resources))];
+    const found = names.map(n => ({ n, p: matchPerson(n, team) }));
+    return {
+      slot, name, start: starts[0] ?? null, finish: finishes[finishes.length - 1] ?? null,
+      hours: Math.round(own.reduce((s, t) => s + t.work, 0) * 100) / 100,
+      people: [...new Set(found.filter(x => x.p).map(x => x.p!.id))], names: found.filter(x => x.p).map(x => x.n),
+      unknown: found.filter(x => !x.p).map(x => x.n), tasks: own.map(t => t.uid), detail: detail.map(t => t.uid), fileNames: own.map(t => t.name),
+    };
+  });
+  const links: MsMapping['links'] = [];
+  for (const [uid, to] of slotOf) {
+    for (const p of byUid.get(uid)!.preds) {
+      const from = typeOfUid(p.uid);
+      if (from && from !== to && !links.some(l => l.from === from && l.to === to)) links.push({ from, to, type: p.type, lag: p.lagDays });
+    }
+  }
+  links.sort((a, b) => a.to - b.to || a.from - b.from);
+  const baseline = rows.flatMap(r => {
+    const bs = r.tasks.map(u => byUid.get(u)!.baseline).filter((b): b is NonNullable<MsTask['baseline']> => Boolean(b));
+    if (!bs.length) return [];
+    const s = bs.map(b => b.start).filter((x): x is string => Boolean(x)).sort(), e = bs.map(b => b.finish).filter((x): x is string => Boolean(x)).sort();
+    return [{ slot: r.slot, start: s[0] ?? null, finish: e[e.length - 1] ?? null, hours: Math.round(bs.reduce((t, b) => t + b.work, 0) * 100) / 100 }];
+  });
+  return {
+    root, types: rows, links, baseline: baseline.length ? baseline : null,
+    missing: rows.filter(r => !r.tasks.length).map(r => r.slot),
+    unknown: [...new Set(rows.flatMap(r => r.unknown))],
+  };
+}
+
+// ─── The file against the project's plan ───────────────────────────────────────────
+export type PlanRow = { type_slot: number | null; plan_start: string | null; plan_finish: string | null; allocated: number | null; pics: string[] };
+export type MsDiff = { slot: number; fields: ('start' | 'finish' | 'hours' | 'people')[]; file: MsTypeRow; plan: PlanRow | null };
+export function compareWithPlan(types: MsTypeRow[], plan: PlanRow[], team: Person[]): MsDiff[] {
+  return types.filter(r => r.tasks.length).flatMap(r => {
+    const p = plan.find(x => x.type_slot === r.slot) ?? null;
+    const ids = new Set((p?.pics ?? []).map(n => matchPerson(n, team)?.id).filter(Boolean));
+    const fields: MsDiff['fields'] = [];
+    if ((p?.plan_start ?? null) !== r.start) fields.push('start');
+    if ((p?.plan_finish ?? null) !== r.finish) fields.push('finish');
+    if (Math.abs(Number(p?.allocated ?? 0) - r.hours) > 0.005) fields.push('hours');
+    if (r.people.length && (r.people.length !== ids.size || r.people.some(id => !ids.has(id)))) fields.push('people');
+    return fields.length ? [{ slot: r.slot, fields, file: r, plan: p }] : [];
+  });
+}
