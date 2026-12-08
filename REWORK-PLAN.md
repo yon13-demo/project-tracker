@@ -150,6 +150,27 @@ Where things stand (read from the repo, 8 Dec):
   taken over, reason mpp_sync, new baseline). Card "Referensi MS Project" on `/proyek/[kode]`. A .mpp is refused with
   "Save As XML". Tested on the real L'Oréal R3 export (ms-projects/, never committed).
 
+### Phase I — Rencana with the DHTMLX demo features (owner's list, 8 Dec 2026)
+The owner picked 19 features from DHTMLX's demos for `/proyek/rencana`; the count and the order are in
+`GANTT_RESEARCH.md` §8 (on `feat/explorer-periods`): 9 small, 7 medium, 2 need a decision, PERT needs links first.
+- [x] I1 **Batch 1, the 9 small ones** (built 8 Dec, branch `feat/rencana-batch1`). A second toolbar row "Filter dan
+  lapisan" on Rencana, everything off by default:
+  search (type, project or PIC; a matching project shows all its types) · PIC filter (incl. "Belum ditugaskan") ·
+  colour by PIC (first planned person) · zoom Hari and Tahun beside Minggu/Bulan/Kuartal, plus **Pas** (finest zoom at
+  which the shown work fits) · drag position (the dragged bar's row and days highlighted, with its dates) · bar label
+  inside / right / left / off · **Garis progress** (red line at today that bends left to where a late type's progress has
+  reached; types with 0 h planned are skipped) · **Tenggat** = the baseline's finish (DHTMLX's deadline flag, the part of
+  a bar after it hatched red, "lewat N hari kerja" in the tooltip) · **Kunci tenggat** (a planned bar cannot be dragged
+  past its deadline; it stops there with a message) · **Slack** (one project: a dashed bar after each type, "+N hr") ·
+  **Panel jam** (a pinned grid right of the timeline: Alokasi, Tercatat, Sisa, %, with splitters).
+  Helpers with tests: `lib/projectHours/rencanaView.ts`. Library notes: a layout change re-initialises the same chart
+  (no remount, or `useZoom` loses its levels) and clears custom task layers, so they are added again on
+  `onGanttLayoutReady`; `batchSave` clears messages, so the lock's message is kept for 2 s.
+- [ ] I2 **Batch 2, the medium ones** (only after the PRO licence, A2): person load histogram + bottleneck, holidays
+  calendar from `public.holidays`, drag to assign (Tim lanes), custom task editor (with signals, then health), S-curve
+  per project.
+- [ ] I3 **Batch 3 needs the owner's decisions**: effort-driven planning, split tasks, personal leave, PERT.
+
 ## 4. Order and size
 
 A (½ day) → B (1 day) → C (3–4 days) → E (2 days) → F (4–5 days) → D (2 days) → G (1 day).

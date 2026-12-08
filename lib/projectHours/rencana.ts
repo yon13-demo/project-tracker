@@ -62,7 +62,8 @@ export function buildGantt(data: PhData, plans: Record<string, PlanGet | undefin
     if (!opts.flat) {
       rows.push({ id: pid, text: p.name, type: 'project', parent: 0, open: true, progress: p.progress, readonly: true,
         kind: 'project', pic: (p.pics ?? []).join(', '), health: p.health, project: p.name, slot: null,
-        hours: `${Math.round(p.actual)} / ${Math.round(p.allocated)} h`, finish: p.plan_finish, source: hasPlan ? 'plan' : 'mpp' });
+        hours: `${Math.round(p.actual)} / ${Math.round(p.allocated)} h`, finish: p.plan_finish, source: hasPlan ? 'plan' : 'mpp',
+        alloc: p.allocated, actual: p.actual });
     }
     const incoming = new Set(hasPlan ? plan!.links.filter(l => l.active).map(l => l.to_slot) : []);
     for (const t of p.types) {

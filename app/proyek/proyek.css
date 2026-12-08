@@ -360,3 +360,31 @@
 .ph-mpp-new { color: var(--ph-ink); font-weight: 600; }
 .ph-mpp-facts { margin: 0; padding-left: 18px; font-size: 13px; }
 .ph-mpp-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 10px; }
+
+/* Rencana batch 1 (GANTT_RESEARCH.md §8): filter row, colour by PIC, lock, progress line, deadline overrun, slack, drag position */
+.ph-rg-bar2 { gap: 8px 14px; }
+.ph-rg-search { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px; background: var(--ph-card-2); color: var(--ph-muted); min-width: 240px; }
+.ph-rg-search input { border: 0; background: transparent; color: var(--ph-ink); font: inherit; font-size: 14px; outline: none; width: 100%; }
+.ph-rg .gantt_task_line.ph-pc { --pc: #64748b; --dhx-gantt-task-background: var(--pc); background: var(--pc); border-color: var(--pc); }
+.ph-rg .gantt_task_line.ph-pc-0 { --pc: #2563eb; } .ph-rg .gantt_task_line.ph-pc-1 { --pc: #7c3aed; } .ph-rg .gantt_task_line.ph-pc-2 { --pc: #db2777; }
+.ph-rg .gantt_task_line.ph-pc-3 { --pc: #059669; } .ph-rg .gantt_task_line.ph-pc-4 { --pc: #0891b2; } .ph-rg .gantt_task_line.ph-pc-5 { --pc: #d97706; }
+.ph-rg .gantt_task_line.ph-pc-6 { --pc: #4f46e5; } .ph-rg .gantt_task_line.ph-pc-7 { --pc: #65a30d; } .ph-rg .gantt_task_line.ph-pc-8 { --pc: #dc2626; }
+.ph-rg .gantt_task_line.ph-pc-9 { --pc: #0d9488; } .ph-rg .gantt_task_line.ph-pc-x { --pc: #94a3b8; }
+.ph-rg .gantt_task_line.ph-rg-locked { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ph-ink) 55%, transparent); }
+.ph-rg .ph-rg-progline { position: absolute; left: 0; pointer-events: none; overflow: visible; }
+.ph-rg .ph-rg-progline polyline { fill: none; stroke: var(--ph-red); stroke-width: 2; stroke-linejoin: round; }
+.ph-rg .ph-rg-progline polyline.ahead { stroke: var(--ph-green); }
+/* click-through: the bar under it stays draggable; the tooltip of the bar says how late */
+.ph-rg .ph-rg-overrun { position: absolute; border-radius: 0 6px 6px 0; pointer-events: none;
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ph-red) 75%, transparent) 0 4px, color-mix(in srgb, var(--ph-red) 35%, transparent) 4px 8px); }
+.ph-rg .ph-rg-slack { position: absolute; display: flex; align-items: center; justify-content: flex-end; border: 1.5px dashed var(--ph-muted); border-left: 0; border-radius: 0 6px 6px 0; pointer-events: none; }
+/* the number at the far end: a label right of the bar sits at its start */
+.ph-rg .ph-rg-slack span { margin-right: 6px; font-size: 11px; font-weight: 600; color: var(--ph-muted); white-space: nowrap; }
+.ph-rg .ph-rg-dragpos { position: absolute; inset: 0; pointer-events: none; }
+.ph-rg .ph-rg-dragpos .row { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--ph-blue) 10%, transparent); }
+.ph-rg .ph-rg-dragpos .band { position: absolute; top: 0; bottom: 0; min-height: 100%; background: color-mix(in srgb, var(--ph-blue) 8%, transparent);
+  border-left: 1px dashed var(--ph-blue); border-right: 1px dashed var(--ph-blue); }
+.ph-rg .ph-rg-dragpos .lbl { position: absolute; padding: 1px 8px; border-radius: 999px; background: var(--ph-blue); color: #fff; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.ph-rg-legend i.ph-rg-overrun-key { background: repeating-linear-gradient(135deg, var(--ph-red) 0 3px, color-mix(in srgb, var(--ph-red) 35%, transparent) 3px 6px); }
+.ph-rg-legend i.ph-rg-progline-key { width: 3px; height: 14px; background: var(--ph-red); vertical-align: -3px; }
+.ph-rg-legend i.ph-rg-slack-key { border: 1.5px dashed var(--ph-muted); background: transparent; }
