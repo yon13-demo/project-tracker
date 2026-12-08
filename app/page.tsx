@@ -6,7 +6,7 @@ import {
   Globe2, KeyRound, LogOut, Pencil, Plus, Trash2, UserPlus, Users,
   Download, FolderPlus, AlertCircle, ChevronDown, Check,
   ToggleLeft, ToggleRight, Clock, Info, X, Shield, ScrollText,
-  Settings, UserCog, AtSign, Mail, Sun, Moon, CalendarDays
+  Settings, UserCog, AtSign, Mail, Sun, Moon, BarChart3, CalendarDays
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { showAlert, showStatus, registerNotifiers } from '@/lib/notify';
@@ -65,6 +65,7 @@ const text = {
     search: 'Cari nama atau proyek…', user: 'Nama', date: 'Tanggal',
     hours: 'Jam Kerja', sortBy: 'Urutkan', byName: 'Nama', byDate: 'Tanggal',
     projectList: 'Daftar Proyek', userList: 'Daftar Karyawan', edit: 'Edit',
+    colNumber: 'Nomor', colClient: 'Klien', colWork: 'Pekerjaan', colPlanFinish: 'Plan finish', statusLate: 'Terlambat', noProgressYet: 'Belum ada progress dilaporkan',
     delete: 'Hapus', addUser: 'Tambah karyawan', actions: 'Aksi',
     createAccount: 'Buat akun baru', name: 'Nama lengkap',
     authHint: 'Masukkan username untuk melanjutkan.',
@@ -143,6 +144,7 @@ const text = {
     search: 'Search name or project…', user: 'Name', date: 'Date',
     hours: 'Work Hours', sortBy: 'Sort by', byName: 'Name', byDate: 'Date',
     projectList: 'Project List', userList: 'Employees', edit: 'Edit',
+    colNumber: 'Number', colClient: 'Client', colWork: 'Work', colPlanFinish: 'Plan finish', statusLate: 'Late', noProgressYet: 'No progress reported yet',
     delete: 'Delete', addUser: 'Add employee', actions: 'Actions',
     createAccount: 'Create a new account', name: 'Full name',
     authHint: 'Enter your username to continue.',
@@ -277,6 +279,8 @@ function formatLogAction(action: string, details: any, lang: Lang): string {
 export default function Home() {
   const [lang, setLang] = useState<Lang>('id');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  // Project Hours (/proyek, schema v11): shown in the header to people whose badge has access, and to admins.
+  const [phAccess, setPhAccess] = useState<{ can_view: boolean; is_admin: boolean } | null>(null);
   const t = text[lang];
   const [profile, setProfile] = useState<Profile | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -324,6 +328,11 @@ export default function Home() {
     document.documentElement.dataset.theme = theme;
     window.localStorage.setItem('weave-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (!profile?.id) { setPhAccess(null); return; }
+    supabase.rpc('ph_my_access').then(({ data, error }) => setPhAccess(error ? null : (data as { can_view: boolean; is_admin: boolean })));
+  }, [profile?.id]);
 
   useEffect(() => {
     fetch('/api/popups').then(response => response.ok ? response.json() : []).then(data => setActivePopups(data || [])).catch(() => {});
@@ -783,6 +792,7 @@ export default function Home() {
           <button className="icon-button" onClick={() => supabase.auth.signOut()}>
             <LogOut size={15} />{t.logout}
           </button>
+          {phAccess && (phAccess.can_view || phAccess.is_admin) && <a className="btn-secondary" href="/proyek"><BarChart3 size={15} /> Project Hours</a>}
           {profile.dev_access && <a className="btn-secondary" href="/dev"><Shield size={15} /> Weave-DevOps</a>}
         </div>
       </header>
@@ -1567,7 +1577,8 @@ function AdminView({
       )}
       <ProjectList t={t} projects={projects} onCreate={onCreate} onEdit={onEdit} onToggleActive={onToggleActive} onDelete={onDelete}
         onTasks={tasks.enabled ? (p: Project) => setTasksProjectId(id => (id === p.id ? null : p.id)) : undefined}
-        progressOf={tasks.enabled ? (p: Project) => progressByProject.get(p.id) ?? null : undefined} />
+        progressOf={tasks.enabled ? (p: Project) => progressByProject.get(p.id) ?? null : undefined}
+        tasksOf={tasks.enabled ? (p: Project) => tasks.tasks.filter(x => x.project_id === p.id) : undefined} />
       {tasks.enabled && tasksProject && (
         <ProjectTasksPanel t={t} project={tasksProject} tasks={tasks.tasks} pendingByTask={pendingByTask} loggedTaskIds={loggedTaskIds}
           onSave={tasks.saveTask} onReorder={tasks.reorder} onDelete={tasks.deleteTask} onSetProgress={tasks.setProgress}

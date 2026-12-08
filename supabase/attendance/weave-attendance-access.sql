@@ -42,7 +42,8 @@ end;
 $$;
 revoke all on function weave_private.rotate_code() from public, anon, authenticated;
 
--- One person (by email), one date. Returns { matched, department, hours: [...], leaves: [...] }.
+-- One person (by email), one date. Returns { matched, department, badge, hours: [...], leaves: [...] }.
+-- badge (since Weave schema v11): the person's badge number, which decides Project Hours access in Weave.
 create or replace function public.weave_attendance_day(p_email text, p_date date, p_code text) returns jsonb
 language plpgsql
 stable
@@ -87,6 +88,7 @@ begin
   return jsonb_build_object(
     'matched', true,
     'department', v_department,
+    'badge', v_badge,
     'hours', coalesce((
       select jsonb_agg(jsonb_build_object(
         'first_in', h.first_in, 'last_out', h.last_out,

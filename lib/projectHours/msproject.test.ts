@@ -1,0 +1,149 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { compareWithPlan, findRoots, mapTypes, parseXml, readMsProject, revisionOf, type MsTypeRow } from './msproject';
+
+const task = (o: Record<string, string | number | undefined>, extra = '') => `<Task>${Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => `<${k}>${v}</${k}>`).join('')}${extra}</Task>`;
+const link = (uid: number, type = 1, lag = 0) => `<PredecessorLink><PredecessorUID>${uid}</PredecessorUID><Type>${type}</Type><LinkLag>${lag}</LinkLag></PredecessorLink>`;
+const base = (s: string, f: string, work = 'PT0H0M0S') => `<Baseline><Number>0</Number><Start>${s}T08:00:00</Start><Finish>${f}T17:00:00</Finish><Work>${work}</Work></Baseline>`;
+const text1 = (v: string) => `<ExtendedAttribute><FieldID>188743731</FieldID><Value>${v}</Value></ExtendedAttribute>`;
+
+// A master schedule with two projects; project 2260801 follows the conventions (Text1, Work, resources, baseline),
+// "Loreal CAN" does not (no code, split types, hours only on an assignment).
+const XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Project xmlns="http://schemas.microsoft.com/project"><SaveVersion>14</SaveVersion><Title>Automation Master Schedule</Title>
+<LastSaved>2026-12-05T10:00:00</LastSaved>
+<Tasks>
+${task({ UID: 0, ID: 0, Name: 'Automation Master Schedule', OutlineLevel: 0, WBS: '0', Summary: 1, Start: '2026-01-05T08:00:00', Finish: '2027-02-01T17:00:00' })}
+${task({ UID: 1, ID: 1, Name: '2260801_Henkel_ Ims ts ap small mixer', OutlineLevel: 1, WBS: '1', Summary: 1, Start: '2026-09-01T08:00:00', Finish: '2027-01-25T17:00:00' })}
+${task({ UID: 2, ID: 2, Name: 'Electrical and Automation Engineering Design', OutlineLevel: 2, WBS: '1.1', Summary: 1, Start: '2026-09-01T08:00:00', Finish: '2027-01-25T17:00:00' })}
+${task({ UID: 10, ID: 3, Name: 'Panel Arrangement &amp; Wiring Diagram', OutlineLevel: 3, WBS: '1.1.1', Summary: 0, Start: '2026-09-01T08:00:00', Finish: '2026-09-23T17:00:00', Work: 'PT40H0M0S' }, text1('1') + base('2026-09-01', '2026-09-20', 'PT40H0M0S'))}
+${task({ UID: 11, ID: 4, Name: 'IO List & Load List', OutlineLevel: 3, WBS: '1.1.2', Summary: 0, Start: '2026-09-24T08:00:00', Finish: '2026-10-14T17:00:00', Work: 'PT40H0M0S' }, text1('2') + link(10) + base('2026-09-21', '2026-10-10'))}
+${task({ UID: 12, ID: 5, Name: 'Fungsi (dinamai ulang)', OutlineLevel: 3, WBS: '1.1.3', Summary: 1, Start: '2026-10-15T08:00:00', Finish: '2026-12-11T17:00:00', Work: 'PT80H0M0S' }, text1('4') + link(11, 3, 9600))}
+${task({ UID: 13, ID: 6, Name: 'Narrative', OutlineLevel: 4, WBS: '1.1.3.1', Summary: 0, Start: '2026-10-15T08:00:00', Finish: '2026-11-01T17:00:00', Work: 'PT20H0M0S' })}
+${task({ UID: 14, ID: 7, Name: 'PLC Programming', OutlineLevel: 3, WBS: '1.1.4', Summary: 0, Start: '2026-12-14T08:00:00', Finish: '2027-01-01T17:00:00', Work: 'PT160H0M0S' }, link(12))}
+${task({ UID: 3, ID: 8, Name: 'Loreal CAN Montreal_2x20T Skid', OutlineLevel: 1, WBS: '2', Summary: 1, Start: '2026-08-21T08:00:00', Finish: '2028-01-20T17:00:00' })}
+${task({ UID: 4, ID: 9, Name: 'Electrical and Automation Engineering Design', OutlineLevel: 2, WBS: '2.1', Summary: 1, Start: '2026-08-21T08:00:00', Finish: '2026-12-10T17:00:00' })}
+${task({ UID: 20, ID: 10, Name: 'Panel Arrangment', OutlineLevel: 3, WBS: '2.1.1', Summary: 0, Start: '2026-08-21T08:00:00', Finish: '2026-08-27T17:00:00' })}
+${task({ UID: 21, ID: 11, Name: 'Wiring Diagram', OutlineLevel: 3, WBS: '2.1.2', Summary: 0, Start: '2026-08-28T08:00:00', Finish: '2026-09-24T17:00:00' }, link(20))}
+${task({ UID: 22, ID: 12, Name: 'Functional Analysis', OutlineLevel: 3, WBS: '2.1.3', Summary: 0, Start: '2026-08-21T08:00:00', Finish: '2026-12-10T17:00:00' }, link(21))}
+</Tasks>
+<Resources><Resource><UID>0</UID></Resource><Resource><UID>1</UID><Name>Kinan</Name></Resource><Resource><UID>2</UID><Name>Bagas</Name></Resource>
+<Resource><UID>3</UID><Name>Ijen</Name></Resource></Resources>
+<Assignments>
+<Assignment><UID>1</UID><TaskUID>10</TaskUID><ResourceUID>1</ResourceUID><Work>PT40H0M0S</Work></Assignment>
+<Assignment><UID>2</UID><TaskUID>14</TaskUID><ResourceUID>2</ResourceUID><Work>PT80H0M0S</Work></Assignment>
+<Assignment><UID>3</UID><TaskUID>14</TaskUID><ResourceUID>3</ResourceUID><Work>PT80H0M0S</Work></Assignment>
+<Assignment><UID>4</UID><TaskUID>22</TaskUID><ResourceUID>-65535</ResourceUID><Work>PT896H0M0S</Work></Assignment>
+</Assignments></Project>`;
+
+const team = [
+  { id: 'p-kinan', full_name: 'Kinan Kusuma', name: 'Kinan' },
+  { id: 'p-bagas', full_name: 'Bagas Wicaksono', name: 'Bagas' },
+  { id: 'p-ijl', full_name: 'Ijlaluddin Muhammad', name: 'Ijlaluddin' },
+];
+const slot = (rows: MsTypeRow[], s: number) => rows.find(r => r.slot === s)!;
+
+describe('parseXml', () => {
+  it('reads elements, text and entities, and skips the declaration', () => {
+    const r = parseXml('<?xml version="1.0"?><a x="1"><b>Fish &amp; chips &lt;3 &#65;&#x42;</b><c/><b>two</b></a>');
+    expect(r.name).toBe('a');
+    expect(r.children.filter(c => c.name === 'b').map(c => c.text)).toEqual(['Fish & chips <3 AB', 'two']);
+    expect(r.children.find(c => c.name === 'c')?.text).toBe('');
+  });
+  it('refuses what is not XML', () => {
+    expect(() => parseXml('PK\u0003\u0004binary')).toThrow();
+  });
+});
+
+describe('readMsProject', () => {
+  const f = readMsProject(XML, 'Automation Master Schedule_R1.xml');
+  it('tasks, resources, assignments, revision', () => {
+    expect(f.tasks).toHaveLength(13);
+    expect(f.title).toBe('Automation Master Schedule');
+    expect(f.revision).toBe('R1');
+    const t10 = f.tasks.find(t => t.uid === 10)!;
+    expect(t10).toMatchObject({ name: 'Panel Arrangement & Wiring Diagram', outline: 3, start: '2026-09-01', finish: '2026-09-23', work: 40, text1: '1', resources: ['Kinan'] });
+    expect(t10.baseline).toEqual({ start: '2026-09-01', finish: '2026-09-20', work: 40 });
+    expect(f.tasks.find(t => t.uid === 12)!.preds).toEqual([{ uid: 11, type: 'SS', lagDays: 2 }]);
+  });
+  it('a task without Work takes its assignments\' work', () => {
+    expect(f.tasks.find(t => t.uid === 22)!.work).toBe(896);
+  });
+  it('not an MS Project file', () => {
+    expect(() => readMsProject('<a/>', 'x.xml')).toThrow(/MS Project/);
+  });
+});
+
+describe('findRoots', () => {
+  const f = readMsProject(XML, 'x.xml');
+  it('the summary whose name starts with the project number comes first', () => {
+    expect(findRoots(f, '2260801')[0]).toMatchObject({ uid: 1, byCode: true });
+  });
+  it('without a match: the summaries a planner can pick from', () => {
+    const r = findRoots(f, '2260301');
+    expect(r.some(x => x.byCode)).toBe(false);
+    expect(r.map(x => x.uid)).toContain(3);
+  });
+});
+
+describe('mapTypes', () => {
+  const f = readMsProject(XML, 'x.xml');
+  it('by Weave Tipe (Text1) first, then by name; a type summary counts as the type, its children as detail', () => {
+    const m = mapTypes(f, 1, team);
+    expect(slot(m.types, 1)).toMatchObject({ start: '2026-09-01', finish: '2026-09-23', hours: 40, people: ['p-kinan'], tasks: [10] });
+    expect(slot(m.types, 4)).toMatchObject({ start: '2026-10-15', finish: '2026-12-11', hours: 80, tasks: [12], detail: [13] });
+    expect(slot(m.types, 5)).toMatchObject({ hours: 160, people: ['p-bagas'], unknown: ['Ijen'] });
+    expect(slot(m.types, 6).tasks).toEqual([]);
+    expect(m.missing).toEqual([3, 6, 7, 8]);
+  });
+  it('links between types, with type and lag in working days', () => {
+    expect(mapTypes(f, 1, team).links).toEqual([
+      { from: 1, to: 2, type: 'FS', lag: 0 }, { from: 2, to: 4, type: 'SS', lag: 2 }, { from: 4, to: 5, type: 'FS', lag: 0 }]);
+  });
+  it('baseline 0 per type, where the file has one', () => {
+    const b = mapTypes(f, 1, team).baseline;
+    expect(b).toEqual([{ slot: 1, start: '2026-09-01', finish: '2026-09-20', hours: 40 }, { slot: 2, start: '2026-09-21', finish: '2026-10-10', hours: 0 }]);
+  });
+  it('a file that splits a type (Montreal): the parts become one type, earliest start to latest finish, hours added', () => {
+    const m = mapTypes(f, 3, team);
+    expect(slot(m.types, 1)).toMatchObject({ start: '2026-08-21', finish: '2026-09-24', tasks: [20, 21] });
+    expect(slot(m.types, 4)).toMatchObject({ hours: 896, tasks: [22] });   // "Functional Analysis"
+    expect(m.links).toEqual([{ from: 1, to: 4, type: 'FS', lag: 0 }]);     // the link inside type 1 is not a type link
+    expect(m.baseline).toBeNull();
+  });
+});
+
+describe('compareWithPlan', () => {
+  const f = readMsProject(XML, 'x.xml');
+  const m = mapTypes(f, 1, team);
+  it('only the types where the file differs, field by field', () => {
+    const plan = [1, 2, 3, 4, 5, 6, 7, 8].map(s => ({ type_slot: s, plan_start: s === 1 ? '2026-09-01' : null, plan_finish: s === 1 ? '2026-09-23' : null,
+      allocated: s === 1 ? 40 : s === 5 ? 120 : 0, pics: s === 1 ? ['Kinan Kusuma'] : [] }));
+    const d = compareWithPlan(m.types, plan, team);
+    expect(d.map(x => x.slot)).toEqual([2, 4, 5]);
+    expect(d.find(x => x.slot === 5)!.fields).toEqual(['start', 'finish', 'hours', 'people']);
+  });
+});
+
+describe('revisionOf', () => {
+  it('reads R0, R1 … from the file name', () => {
+    expect(revisionOf('Proj Sch LOreal Canada Montreal 20T SMS Skid_R3 111126.xml')).toBe('R3');
+    expect(revisionOf('[PLAN] Proj Sch_R0.xml')).toBe('R0');
+    expect(revisionOf('plan.xml')).toBeNull();
+  });
+});
+
+// The real L'Oréal export, when it is on this PC (ms-projects/ is never committed).
+const REAL = 'ms-projects/Proj Sch LOreal Canada Montreal 20T SMS Skid_R3 111126.xml';
+describe.skipIf(!existsSync(REAL))('the real L\'Oréal R3 export', () => {
+  it('reads, finds the two skids\' automation design and maps the split types', () => {
+    const f = readMsProject(readFileSync(REAL, 'utf8'), REAL.split('/').pop()!);
+    expect(f.tasks.length).toBeGreaterThan(150);
+    const roots = findRoots(f, '2260301');
+    expect(roots.length).toBeGreaterThan(0);
+    const skid = f.tasks.find(t => t.name === '#1 Skid')!;
+    const m = mapTypes(f, skid.uid, team);
+    expect(slot(m.types, 1).tasks.length).toBe(2);   // Panel Arrangment + Wiring Diagram
+    expect(slot(m.types, 4).hours).toBeGreaterThan(0);
+  });
+});

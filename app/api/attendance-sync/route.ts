@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { attendanceConfigured, getAttendanceDay, getHolidays } from '@/lib/attendanceServer';
 import { holidaySyncRange, staleHolidayDays } from '@/lib/holidays';
-import { divisionUpdates, jakartaToday, mapLimit, syncDates, toAttendanceRow, type AttendanceRow } from '@/lib/attendanceSync';
+import { badgeUpdates, divisionUpdates, jakartaToday, mapLimit, syncDates, toAttendanceRow, type AttendanceRow } from '@/lib/attendanceSync';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,8 +24,11 @@ export async function GET(request: NextRequest) {
     global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }) },
   });
 
-  const { data: profiles, error: e1 } = await db.from('profiles').select('id').eq('role', 'user');
+  // Attendance days are kept for users only (as before); everyone, admins too, gets their badge number
+  // (Project Hours access, schema v11).
+  const { data: profiles, error: e1 } = await db.from('profiles').select('id, role');
   if (e1) return NextResponse.json({ error: e1.message }, { status: 500 });
+  const users = new Set((profiles ?? []).filter(p => p.role === 'user').map(p => p.id as string));
   const ids = new Set((profiles ?? []).map(p => p.id as string));
 
   const emails = new Map<string, string>();
@@ -38,13 +41,17 @@ export async function GET(request: NextRequest) {
 
   const today = jakartaToday();
   const dates = syncDates(today, Number(request.nextUrl.searchParams.get('days') ?? 2));
-  const jobs = [...emails].flatMap(([id, email]) => dates.map(date => ({ id, email, date })));
+  // Users: every date. Admins: today only, just for the badge.
+  const jobs = [...emails].flatMap(([id, email]) => (users.has(id) ? dates : [today]).map(date => ({ id, email, date, user: users.has(id) })));
   const syncedAt = new Date().toISOString();
   let failed = 0;
   const departments = new Map<string, string | null>();
+  const badges = new Map<string, string>();
   const rows = (await mapLimit(jobs, 8, async j => {
     try {
       const day = await getAttendanceDay(j.email, j.date);
+      if (day.badge && !badges.has(j.id)) badges.set(j.id, day.badge);
+      if (!j.user) return null;
       if (day.department) departments.set(j.id, day.department);
       return toAttendanceRow(j.id, day, syncedAt);
     } catch { failed++; return null; }
@@ -64,6 +71,16 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // Badge numbers → profile_badges (who may upload / view Project Hours). Skipped quietly before schema v11
+  // adds the table, or before the attendance function sends badges.
+  if (badges.size) {
+    const { data: current, error } = await db.from('profile_badges').select('profile_id,badge_number').in('profile_id', [...badges.keys()]);
+    if (!error) {
+      const updates = badgeUpdates(badges, new Map((current ?? []).map(b => [b.profile_id as string, (b.badge_number as string | null) ?? null])), syncedAt);
+      if (updates.length) await db.from('profile_badges').upsert(updates, { onConflict: 'profile_id' });
+    }
+  }
+
   // The dashboard shows "last synced"; only move it when the attendance system actually answered.
   if (failed < jobs.length) {
     await db.from('admin_settings').upsert({ key: 'attendance_synced_at', value: syncedAt, updated_at: syncedAt }, { onConflict: 'key' });
@@ -73,7 +90,7 @@ export async function GET(request: NextRequest) {
   const cutoff = new Date(Date.parse(`${today}T00:00:00Z`) - KEEP_DAYS * 86_400_000).toISOString().slice(0, 10);
   await db.from('attendance_days').delete().lt('work_date', cutoff);
 
-  return NextResponse.json({ ok: failed === 0, people: emails.size, dates: dates.length, rows: rows.length, failed, holidays, synced_at: syncedAt });
+  return NextResponse.json({ ok: failed === 0, people: emails.size, dates: dates.length, rows: rows.length, badges: badges.size, failed, holidays, synced_at: syncedAt });
 }
 
 // Public holidays (last year → next year) into Weave's `holidays`, removing days the attendance system dropped.

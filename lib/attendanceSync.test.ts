@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { jakartaToday, mapLimit, syncDates, toAttendanceRow } from './attendanceSync';
+import { badgeUpdates, jakartaToday, mapLimit, syncDates, toAttendanceRow } from './attendanceSync';
 import type { AttendanceDay } from './attendance';
 
 describe('jakartaToday', () => {
@@ -63,5 +63,19 @@ describe('divisionUpdates', () => {
       new Map([['u1', 'Automation'], ['u2', 'Process'], ['u3', null], ['u4', 'Workshop']]),
       new Map([['u1', 'Process'], ['u2', null], ['u3', 'Process']])))
       .toEqual([{ id: 'u2', division: 'Process' }, { id: 'u4', division: 'Workshop' }]);
+  });
+});
+
+describe('badgeUpdates', () => {
+  it('writes a badge that is new or changed, and leaves an unchanged one alone (the attendance system decides badges)', () => {
+    const found = new Map([['u1', '2'], ['u2', '15'], ['u3', '7']]);
+    const current = new Map<string, string | null>([['u1', '2'], ['u2', '14']]);
+    expect(badgeUpdates(found, current, '2026-12-01T03:00:00Z')).toEqual([
+      { profile_id: 'u2', badge_number: '15', synced_at: '2026-12-01T03:00:00Z' },
+      { profile_id: 'u3', badge_number: '7', synced_at: '2026-12-01T03:00:00Z' },
+    ]);
+  });
+  it('trims badges and ignores empty ones', () => {
+    expect(badgeUpdates(new Map([['u1', ' 2 '], ['u2', '']]), new Map(), 'now')).toEqual([{ profile_id: 'u1', badge_number: '2', synced_at: 'now' }]);
   });
 });

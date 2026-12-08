@@ -8,3 +8,4 @@ env.local
 
 # Client project files (Excel, MS Project): never commit
 ms-projects/
+logs/

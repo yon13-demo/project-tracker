@@ -95,3 +95,14 @@ describe('department in the attendance reply', () => {
     expect('department' in fromAttendanceReply('2026-11-17', { matched: true, hours: [], leaves: [] })).toBe(false);
   });
 });
+
+describe('badge in the attendance reply', () => {
+  it('keeps the badge number as text when the attendance function sends it (schema v11 needs it)', () => {
+    expect(fromAttendanceReply('2026-11-17', { matched: true, badge: '0002', hours: [], leaves: [] }).badge).toBe('0002');
+    expect(fromAttendanceReply('2026-11-17', { matched: true, badge: 2, hours: [], leaves: [] }).badge).toBe('2');
+  });
+  it('leaves it out when the function does not send one, or sends an empty one', () => {
+    expect('badge' in fromAttendanceReply('2026-11-17', { matched: true, hours: [], leaves: [] })).toBe(false);
+    expect('badge' in fromAttendanceReply('2026-11-17', { matched: true, badge: '  ', hours: [], leaves: [] })).toBe(false);
+  });
+});

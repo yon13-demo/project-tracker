@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterPeople, filterProjects, isAdminLike, matchesQuery } from './adminLists';
+import { filterPeople, filterProjects, isAdminLike, matchesQuery, projectRow, projectWork } from './adminLists';
 
 const project = (code: string, name: string, company: string, is_active = true) =>
   ({ id: code, project_code: code, name, company, description: '', is_active, inactive_from: null });
@@ -55,5 +55,37 @@ describe('people', () => {
   it('searches name and email', () => {
     expect(filterPeople(people, 'BUDI', 'all').map(p => p.full_name)).toEqual(['Budi']);
     expect(filterPeople(people, 'citra@', 'all').map(p => p.full_name)).toEqual(['Citra']);
+  });
+});
+
+describe('projectRow (Daftar Proyek, step H1)', () => {
+  const p = (over: Partial<ReturnType<typeof project>> = {}) => ({ ...project('2261001', '2261001_TNS_Takasago_Revamping ECW', 'PT. Takasago'), ...over });
+  const task = (planned_end: string | null, archived_at: string | null = null) => ({ planned_end, archived_at });
+
+  it('drops the project number the name repeats, and nothing else', () => {
+    expect(projectWork(p())).toBe('TNS_Takasago_Revamping ECW');
+    expect(projectWork(p({ name: '2261001 - Revamping' }))).toBe('Revamping');
+    expect(projectWork(p({ name: 'Henkel_ Ims ts ap small mixer', project_code: '2260801' }))).toBe('Henkel_ Ims ts ap small mixer');
+    expect(projectWork(p({ name: '2261001' }))).toBe('2261001');            // a name that is only the number stays
+  });
+
+  it('shows no progress until something was reported', () => {
+    expect(projectRow(p(), [], 0, '2026-12-08').progress).toBeNull();
+    expect(projectRow(p(), [], null, '2026-12-08').progress).toBeNull();
+    expect(projectRow(p(), [], 0.12, '2026-12-08').progress).toBe(0.12);
+  });
+
+  it('takes the plan finish from the latest live task', () => {
+    const r = projectRow(p(), [task('2027-01-25'), task('2027-03-01', '2026-12-01'), task(null), task('2026-12-31')], 0.1, '2026-12-08');
+    expect(r.planFinish).toBe('2027-01-25');
+    expect(projectRow(p(), [], 0.1, '2026-12-08').planFinish).toBeNull();
+  });
+
+  it('status: inactive, done, late, else active', () => {
+    expect(projectRow(p({ is_active: false }), [task('2026-01-01')], 0.2, '2026-12-08').status).toBe('inactive');
+    expect(projectRow(p(), [task('2026-01-01')], 1, '2026-12-08').status).toBe('done');
+    expect(projectRow(p(), [task('2026-12-07')], 0.5, '2026-12-08').status).toBe('late');
+    expect(projectRow(p(), [task('2026-12-08')], 0.5, '2026-12-08').status).toBe('active');   // due today is not late yet
+    expect(projectRow(p(), [], 0, '2026-12-08').status).toBe('active');
   });
 });
