@@ -63,10 +63,15 @@ export type LinkType = 'FF' | 'FS' | 'SF' | 'SS';
 export type MsTask = {
   uid: number; id: number; name: string; wbs: string; outline: number; summary: boolean; parent: number | null;
   start: string | null; finish: string | null; work: number; text1: string;
+  durationH: number; manual: boolean; deadline: string | null; percent: number;   // for writing back (msprojectWrite.ts)
+  actualStart: string | null; actualFinish: string | null; actualDurH: number;    // work already done in MS Project
   baseline: { start: string | null; finish: string | null; work: number } | null;
   preds: { uid: number; type: LinkType; lagDays: number }[]; resources: string[];
 };
-export type MsFile = { title: string; savedAt: string | null; revision: string | null; fileName: string; tasks: MsTask[] };
+export type MsFile = { title: string; savedAt: string | null; revision: string | null; fileName: string; tasks: MsTask[];
+  hoursPerDay: number; startTime: string; finishTime: string; resources: { uid: number; name: string }[];
+  // the project calendar: working weekdays (0 = Sunday … 6 = Saturday) and its exception days (non-working / working)
+  calendar: { week: boolean[]; off: Set<string>; on: Set<string> } | null };
 
 const TEXT1 = '188743731';                      // MS Project's field id of Text1 ("Weave Tipe", rule 4)
 const LINK: Record<string, LinkType> = { 0: 'FF', 1: 'FS', 2: 'SF', 3: 'SS' };
@@ -104,6 +109,8 @@ export function readMsProject(xml: string, fileName: string): MsFile {
       uid, id: +txt(t, 'ID') || 0, name: txt(t, 'Name').trim(), wbs: txt(t, 'WBS') || txt(t, 'OutlineNumber'), outline,
       summary: txt(t, 'Summary') === '1', parent: stack.length ? stack[stack.length - 1].uid : null,
       start: day(txt(t, 'Start')), finish: day(txt(t, 'Finish')), work: Math.round(work * 100) / 100,
+      durationH: durationHours(txt(t, 'Duration')), manual: txt(t, 'Manual') === '1', deadline: day(txt(t, 'Deadline')), percent: +txt(t, 'PercentComplete') || 0,
+      actualStart: day(txt(t, 'ActualStart')), actualFinish: day(txt(t, 'ActualFinish')), actualDurH: durationHours(txt(t, 'ActualDuration')),
       text1: kids(t, 'ExtendedAttribute').find(e => txt(e, 'FieldID') === TEXT1)?.children.find(c => c.name === 'Value')?.text.trim() ?? '',
       baseline: b0 && (day(txt(b0, 'Start')) || day(txt(b0, 'Finish'))) ? { start: day(txt(b0, 'Start')), finish: day(txt(b0, 'Finish')), work: durationHours(txt(b0, 'Work')) } : null,
       preds: kids(t, 'PredecessorLink').map(l => ({ uid: +txt(l, 'PredecessorUID'), type: LINK[txt(l, 'Type')] ?? 'FS', lagDays: Math.round((+txt(l, 'LinkLag') || 0) / 4800) })),
@@ -112,7 +119,43 @@ export function readMsProject(xml: string, fileName: string): MsFile {
     tasks.push(task);
     stack.push(task);
   }
-  return { title: txt(p, 'Title') || txt(p, 'Name'), savedAt: txt(p, 'LastSaved') || null, revision: revisionOf(fileName), fileName, tasks };
+  const mpd = +txt(p, 'MinutesPerDay') || 480;
+  const calendar = readCalendar(p);
+  return { title: txt(p, 'Title') || txt(p, 'Name'), savedAt: txt(p, 'LastSaved') || null, revision: revisionOf(fileName), fileName, tasks,
+    hoursPerDay: mpd / 60, startTime: txt(p, 'DefaultStartTime') || '08:00:00', finishTime: txt(p, 'DefaultFinishTime') || '17:00:00',
+    resources: kids(kid(p, 'Resources'), 'Resource').map(r => ({ uid: +txt(r, 'UID'), name: txt(r, 'Name').trim() })).filter(r => r.name), calendar };
+}
+
+// The project's calendar (Project → CalendarUID): which weekdays work (DayType 1 = Sunday … 7 = Saturday) and the
+// exception days. The PM's files work all 7 days; MS Project recalculates with this, so Weave writes back with it too.
+function readCalendar(p: XNode): MsFile['calendar'] {
+  const uid = txt(p, 'CalendarUID');
+  const cal = kids(kid(p, 'Calendars'), 'Calendar').find(c => txt(c, 'UID') === uid);
+  if (!cal) return null;
+  const week = [true, true, true, true, true, true, true];
+  const off = new Set<string>(), on = new Set<string>();
+  const range = (a: string, b: string, set: Set<string>) => {
+    for (let d = a, k = 0; d <= b && k < 3700; k++) { set.add(d); d = new Date(Date.parse(`${d}T00:00:00Z`) + 864e5).toISOString().slice(0, 10); }
+  };
+  for (const w of kids(kid(cal, 'WeekDays'), 'WeekDay')) {
+    const dt = +txt(w, 'DayType');
+    const working = txt(w, 'DayWorking') === '1';
+    if (dt >= 1 && dt <= 7) week[dt - 1] = working;
+    else if (dt === 0) { const tp = kid(w, 'TimePeriod'); const a = day(txt(tp, 'FromDate')), b = day(txt(tp, 'ToDate')); if (a && b) range(a, b, working ? on : off); }
+  }
+  for (const e of kids(kid(cal, 'Exceptions'), 'Exception')) {
+    const tp = kid(e, 'TimePeriod'); const a = day(txt(tp, 'FromDate')), b = day(txt(tp, 'ToDate'));
+    if (a && b) range(a, b, txt(e, 'DayWorking') === '1' ? on : off);
+  }
+  return { week, off, on };
+}
+
+// ─── The projects in a file ─────────────────────────────────────────────────────
+// One project per file, or a master schedule with several: the level-1 summaries. `code` = the Weave project number the
+// name starts with (rule 1), when it does.
+export function projectsIn(f: MsFile) {
+  const l1 = f.tasks.filter(t => t.outline === 1 && t.summary);
+  return l1.map(t => ({ uid: t.uid, name: t.name, code: /^\W*(\d{6,8})(?!\d)/.exec(t.name)?.[1] ?? null, start: t.start, finish: t.finish }));
 }
 
 // ─── Which part of the file is this project ─────────────────────────────────────────
@@ -144,6 +187,8 @@ export type Person = { id: string; full_name: string; name: string };
 export type MsTypeRow = {
   slot: number; name: string; start: string | null; finish: string | null; hours: number;
   people: string[]; names: string[]; unknown: string[]; tasks: number[]; detail: number[]; fileNames: string[];
+  how: 'text1' | 'name' | 'template' | 'pick' | null;   // how the tasks were found (template = a guess from the template's names)
+  shared: number[];                                       // other types that use the same task (PLC + HMI in "Automation Programming")
 };
 export type MsMapping = {
   root: number; types: MsTypeRow[]; links: { from: number; to: number; type: LinkType; lag: number }[];
@@ -162,26 +207,61 @@ export function matchPerson(name: string, team: Person[]): Person | null {
 // "… Automation …" design summary when there is one (FAT and Commissioning also exist as general summaries, rule 2).
 // A task that is a type takes its sub-tasks along as detail; several tasks of one type become one: earliest start to
 // latest finish, hours added.
-export function mapTypes(f: MsFile, root: number, team: Person[]): MsMapping {
+// Text1 "Weave Tipe": one number 1–8, or a list ("5,6" = one task for PLC and HMI).
+export function slotsOfText1(v: string): number[] {
+  const out = v.split(/[,;/\s]+/).map(x => Number(x)).filter(n => Number.isInteger(n) && n >= 1 && n <= 8);
+  return [...new Set(out)];
+}
+// The template's own names (files that do not follow rule 2 yet): a guess, shown as such. "Automation Programming" is PLC
+// and HMI in one task; FAT is the summary or task called FAT (else the first "FAT …" that is not "Pre FAT"); Test and
+// Commissioning is the commissioning summary.
+function templateGuess(inRoot: MsTask[], taken: Set<number>): Map<number, number[]> {
+  const out = new Map<number, number[]>();
+  const free = inRoot.filter(t => !taken.has(t.uid));
+  const prog = free.find(t => key(t.name) === 'automationprogramming');
+  if (prog) out.set(prog.uid, [5, 6]);
+  const fat = free.find(t => t.summary && key(t.name) === 'fat') ?? free.find(t => key(t.name) === 'fat')
+    ?? free.find(t => /^fat\b/i.test(t.name.trim()));
+  if (fat) out.set(fat.uid, [7]);
+  const com = free.find(t => t.summary && /commis/i.test(t.name)) ?? free.find(t => /commis/i.test(t.name));
+  if (com) out.set(com.uid, [8]);
+  return out;
+}
+
+export function mapTypes(f: MsFile, root: number, team: Person[], picks: Record<number, number[]> = {}): MsMapping {
   const byUid = new Map(f.tasks.map(t => [t.uid, t]));
   const under = (t: MsTask, top: number) => { for (let p = t.parent; p != null; p = byUid.get(p)?.parent ?? null) if (p === top) return true; return false; };
   const inRoot = f.tasks.filter(t => under(t, root));
   const design = inRoot.find(t => t.summary && /automation/i.test(t.name));
-  const slotOf = new Map<number, number>();
+  const slotOf = new Map<number, number[]>();
+  const how = new Map<number, MsTypeRow['how']>();
+  const add = (uid: number, slots: number[], h: MsTypeRow['how']) => {
+    slotOf.set(uid, [...new Set([...(slotOf.get(uid) ?? []), ...slots])]);
+    for (const s of slots) if (!how.has(s) || how.get(s) === 'template') how.set(s, h);
+  };
+  // 1. a planner's pick for a type wins; 2. Text1; 3. the 8 names (inside the automation design summary when there is one)
+  const picked = new Set(Object.keys(picks).map(Number).filter(s => (picks[s] ?? []).length));
+  for (const s of picked) for (const uid of picks[s]) if (byUid.has(uid)) add(uid, [s], 'pick');
   for (const t of inRoot) {
     if (t.parent != null && [...slotOf.keys()].some(u => under(t, u))) continue;          // detail of a type
-    const n = Number(t.text1);
-    const s = Number.isInteger(n) && n >= 1 && n <= 8 ? n : (!design || t.uid === design.uid || under(t, design.uid)) ? ALIASES[key(t.name)] : undefined;
-    if (s) slotOf.set(t.uid, s);
+    const listed = slotsOfText1(t.text1).filter(s => !picked.has(s));
+    const s = listed.length ? listed : (!design || t.uid === design.uid || under(t, design.uid)) && ALIASES[key(t.name)] && !picked.has(ALIASES[key(t.name)]) ? [ALIASES[key(t.name)]] : [];
+    if (s.length) add(t.uid, s, listed.length ? 'text1' : 'name');
   }
-  const typeOfUid = (uid: number): number | undefined => {
-    if (slotOf.has(uid)) return slotOf.get(uid);
+  // 4. the template's names, for the types still missing
+  const missingNow = new Set(WEAVE_TYPES.map((_, i) => i + 1).filter(s => ![...slotOf.values()].some(v => v.includes(s))));
+  for (const [uid, slots] of templateGuess(inRoot.filter(t => ![...slotOf.keys()].some(u => u === t.uid || under(t, u))), new Set(slotOf.keys()))) {
+    const want = slots.filter(s => missingNow.has(s));
+    if (want.length) add(uid, want, 'template');
+  }
+  const typesOfUid = (uid: number): number[] => {
+    if (slotOf.has(uid)) return slotOf.get(uid)!;
     for (const [u, s] of slotOf) { const t = byUid.get(uid); if (t && under(t, u)) return s; }
-    return undefined;
+    return [];
   };
   const rows: MsTypeRow[] = WEAVE_TYPES.map((name, i) => {
     const slot = i + 1;
-    const own = inRoot.filter(t => slotOf.get(t.uid) === slot);
+    const own = inRoot.filter(t => slotOf.get(t.uid)?.includes(slot));
     const detail = inRoot.filter(t => !slotOf.has(t.uid) && own.some(o => under(t, o.uid)));
     const starts = own.map(t => t.start).filter((x): x is string => Boolean(x)).sort();
     const finishes = own.map(t => t.finish).filter((x): x is string => Boolean(x)).sort();
@@ -189,16 +269,20 @@ export function mapTypes(f: MsFile, root: number, team: Person[]): MsMapping {
     const found = names.map(n => ({ n, p: matchPerson(n, team) }));
     return {
       slot, name, start: starts[0] ?? null, finish: finishes[finishes.length - 1] ?? null,
-      hours: Math.round(own.reduce((s, t) => s + t.work, 0) * 100) / 100,
+      // a task shared by several types (PLC + HMI) gives each an equal part of its hours
+      hours: Math.round(own.reduce((s, t) => s + t.work / (slotOf.get(t.uid)!.length || 1), 0) * 100) / 100,
       people: [...new Set(found.filter(x => x.p).map(x => x.p!.id))], names: found.filter(x => x.p).map(x => x.n),
       unknown: found.filter(x => !x.p).map(x => x.n), tasks: own.map(t => t.uid), detail: detail.map(t => t.uid), fileNames: own.map(t => t.name),
+      how: own.length ? how.get(slot) ?? 'name' : null,
+      shared: [...new Set(own.flatMap(t => slotOf.get(t.uid)!.filter(x => x !== slot)))],
     };
   });
   const links: MsMapping['links'] = [];
-  for (const [uid, to] of slotOf) {
+  for (const [uid, tos] of slotOf) {
     for (const p of byUid.get(uid)!.preds) {
-      const from = typeOfUid(p.uid);
-      if (from && from !== to && !links.some(l => l.from === from && l.to === to)) links.push({ from, to, type: p.type, lag: p.lagDays });
+      for (const from of typesOfUid(p.uid)) for (const to of tos) {
+        if (from !== to && !tos.includes(from) && !links.some(l => l.from === from && l.to === to)) links.push({ from, to, type: p.type, lag: p.lagDays });
+      }
     }
   }
   links.sort((a, b) => a.to - b.to || a.from - b.from);

@@ -194,6 +194,25 @@ The owner picked 19 features from DHTMLX's demos for `/proyek/rencana`; the coun
   without links listed; a double click opens the editor. Not done: the project page and the TV still draw a split type
   as one bar.
 
+### Phase J — MS Project both ways, one selection (owner 8 Dec 2026)
+"What I want to show my boss: he has his MPP … the changes in the dashboard (deadline, duration, PIC) reflected on his
+MPP", and "the selection seems messy" across /proyek and Rencana.
+- [x] J1 **/proyek/mpp, MS Project ↔ Weave** (built 8 Dec, branch `feat/proyek-mpp-sync`). One XML from MS Project: every
+  project in it matched to its Weave project (number, remembered name, name; v23 `ph_mpp_maps` keeps the match and hand
+  picks), the 8 types by name / Text1 with the template's names as marked guesses, MS Project next to Weave per type.
+  *MS Project → Weave* uses v20 (`ph_mpp_import`, `ph_mpp_sync`). *Weave → MS Project* (`msprojectWrite.ts`) writes
+  dates, durations, deadlines, PICs and hours into the PM's own file (only what differs; MS Project's element order;
+  the file's own calendar), tags Text1 "Weave Tipe", adds the columns Weave Mulai / Selesai / PIC / Jam, and leaves tasks
+  already started in MS Project alone (they would lose their progress). Checked by opening the written file in MS
+  Project on this PC (COM) and saving it as .mpp. The Excel "MPP Mapping" step is no longer needed. Steps for the PM:
+  MSPROJECT-CONVENTIONS.md, last section.
+- [x] J2 **One selection bar** on every /proyek page: Periode (presets, own dates, "data per"), Proyek, Tipe, PIC, Health as
+  compact menus with several values; Rencana: the same Proyek / PIC menus, then Zoom, Kelompok, **Lapisan** and **Alat**
+  menus instead of three rows of chips. The selection carries over between the Explorer and Rencana (this browser).
+  Nav: the views, then Rencana · MS Project; "Upload Excel" no longer the main button.
+- [ ] J3 Not done: the project page and the TV show a split type as one bar; the converter from .mpp to XML stays MS
+  Project's own Save As (a .mpp cannot be read in a browser; converting on a server would need Java + MPXJ).
+
 ## 4. Order and size
 
 A (½ day) → B (1 day) → C (3–4 days) → E (2 days) → F (4–5 days) → D (2 days) → G (1 day).

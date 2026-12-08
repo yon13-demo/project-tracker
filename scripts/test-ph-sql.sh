@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Project-hours database tests (supabase/schema-v11 to v22) on a throwaway Postgres in Docker.
+# Project-hours database tests (supabase/schema-v11 to v23) on a throwaway Postgres in Docker.
 # No Supabase project is touched. Run from Git Bash:   bash scripts/test-ph-sql.sh
 # The workbook-v23 acceptance test runs only where the client workbook is on this PC (it is never committed).
 set -euo pipefail
@@ -45,6 +45,8 @@ run supabase/schema-v21-rencana-batch2.sql
 run supabase/schema-v21-rencana-batch2.sql   # must be safe to run again
 run supabase/schema-v22-rencana-batch3.sql
 run supabase/schema-v22-rencana-batch3.sql   # must be safe to run again
+run supabase/schema-v23-mpp-maps.sql
+run supabase/schema-v23-mpp-maps.sql   # must be safe to run again
 run supabase/tests/helpers.sql
 run supabase/tests/ph-security.sql
 run supabase/tests/ph-rules.sql
@@ -58,6 +60,7 @@ run supabase/tests/ph-v19.sql
 run supabase/tests/ph-v20.sql
 run supabase/tests/ph-v21.sql
 run supabase/tests/ph-v22.sql
+run supabase/tests/ph-v23-mpp-maps.sql
 
 WORKBOOK=$(ls ms-projects/Project_Hour_Tracker_Dashboard_Automation_v23.xlsx ../dashBoc/Project_Hour_Tracker_Dashboard_Automation_v23.xlsx 2>/dev/null | head -1 || true)
 if [ -n "$WORKBOOK" ] && [ -f ms-projects/ph-v23-expected.json ]; then

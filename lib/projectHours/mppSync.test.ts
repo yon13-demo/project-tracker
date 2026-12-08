@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { readMsProject } from './msproject';
+import { differs, fileParts, matchProjects, outName, weaveTypes } from './mppSync';
+
+const task = (o: Record<string, string | number>) => `<Task>${Object.entries(o).map(([k, v]) => `<${k}>${v}</${k}>`).join('')}</Task>`;
+// A master schedule: Henkel with its number, L'Oréal Montreal without (two skids), Egypt without.
+const XML = `<Project xmlns="http://schemas.microsoft.com/project"><Tasks>
+${task({ UID: 0, Name: 'Automation Master Schedule', OutlineLevel: 0, Summary: 1 })}
+${task({ UID: 1, Name: '2260801_Henkel_ Ims ts ap small mixer', OutlineLevel: 1, Summary: 1 })}
+${task({ UID: 2, Name: 'Loreal CAN Montreal_2x20T Skid', OutlineLevel: 1, Summary: 1 })}
+${task({ UID: 3, Name: '#1 Skid', OutlineLevel: 2, Summary: 1 })}
+${task({ UID: 4, Name: '#2 Skid', OutlineLevel: 2, Summary: 1 })}
+${task({ UID: 5, Name: 'Detail Design', OutlineLevel: 2, Summary: 1 })}
+${task({ UID: 6, Name: 'Loreal Egypt Revamping for Aminolat Passport', OutlineLevel: 1, Summary: 1 })}
+</Tasks></Project>`;
+const f = readMsProject(XML, 'master.xml');
+const projects = [
+  { id: 'p-henkel', code: '2260801', name: 'Henkel_ Ims ts ap small mixer', company: 'PT. Henkel Indonesia' },
+  { id: 'p-mtl1', code: '2260301', name: "L'Oreal Montreal #1", company: "L'Oreal Canada" },
+  { id: 'p-mtl2', code: '2260302', name: "L'Oreal Montreal #2", company: "L'Oreal Canada" },
+  { id: 'p-egypt', code: '2250601', name: 'Egypt Aminolat Passport', company: "L'Oreal Egypt" },
+];
+
+describe('fileParts: what can be a project', () => {
+  it('level-1 summaries and the skids under them; not ordinary summaries', () => {
+    expect(fileParts(f).map(p => p.name)).toEqual(['2260801_Henkel_ Ims ts ap small mixer', 'Loreal CAN Montreal_2x20T Skid',
+      'Loreal Egypt Revamping for Aminolat Passport', '#1 Skid', '#2 Skid']);
+  });
+});
+
+describe('matchProjects', () => {
+  it('by number first, then by the name Weave remembered, then by words in the name', () => {
+    const m = matchProjects(f, projects, [{ project_id: 'p-mtl1', code: '2260301', root_name: '#1 Skid', picks: {} }]);
+    expect(m.map(x => [x.rootName, x.project?.id, x.how])).toEqual([
+      ['2260801_Henkel_ Ims ts ap small mixer', 'p-henkel', 'kode'],
+      ['Loreal CAN Montreal_2x20T Skid', 'p-mtl2', 'nama'],      // "montreal" — the planner corrects it to #2 Skid
+      ['Loreal Egypt Revamping for Aminolat Passport', 'p-egypt', 'nama'],
+      ['#1 Skid', 'p-mtl1', 'diingat'],
+    ]);
+  });
+  it('a number without its first digit still matches (250908 = 2250908)', () => {
+    const g = readMsProject(XML.replace('2260801_Henkel', '260801_Henkel'), 'x.xml');
+    expect(matchProjects(g, projects, [])[0]).toMatchObject({ how: 'kode', project: { id: 'p-henkel' } });
+  });
+});
+
+describe('weaveTypes: Weave\'s plan as rows for the file', () => {
+  it('dates, hours, PICs named as the team names them, deadline = baseline finish', () => {
+    const rows = weaveTypes({
+      plan: { version: 3 },
+      tasks: [{ task_id: 't4', type_slot: 4, start: '2026-09-24', finish: '2026-11-04', allocated_hours: 300, progress: 0.25 }],
+      people: [{ task_id: 't4', profile_id: 'u-b', name: 'Bagas Wicaksono' }],
+      baseline: { tasks: [{ task_id: 't4', type_slot: 4, finish: '2026-10-30' }] },
+    }, [{ id: 'u-b', name: 'Bagas', full_name: 'Bagas Wicaksono' }]);
+    expect(rows).toEqual([{ slot: 4, start: '2026-09-24', finish: '2026-11-04', hours: 300, people: [{ name: 'Bagas', full_name: 'Bagas Wicaksono' }], deadline: '2026-10-30', progress: 0.25 }]);
+  });
+});
+
+describe('differs and outName', () => {
+  const ms = { slot: 4, name: 'Function Analysis', start: '2026-09-17', finish: '2026-10-21', hours: 280, people: [], names: [], unknown: [], tasks: [699], detail: [], fileNames: [], how: 'name' as const, shared: [] };
+  it('dates, hours and PICs, each only when Weave has something else', () => {
+    expect(differs(ms, { slot: 4, start: '2026-09-17', finish: '2026-10-21', hours: 280, people: [], deadline: null, progress: 0 }, () => '')).toEqual([]);
+    expect(differs(ms, { slot: 4, start: '2026-09-24', finish: '2026-11-04', hours: 300, people: [{ name: 'Bagas', full_name: 'B' }], deadline: null, progress: 0 }, () => '')).toEqual(['tanggal', 'jam', 'PIC']);
+  });
+  it('the download never overwrites the PM\'s own file', () => {
+    expect(outName('Proj Sch Henkel_R1.xml', '2026-12-08')).toBe('Proj Sch Henkel_R1_Weave_20261208.xml');
+  });
+});
