@@ -250,3 +250,50 @@ Spec and checks: PROJECT_HOURS_DASHBOARD.md §13.14. The things that matter for 
     - `11_resources/09_resource_histogram` (PIC load, from the plan hours);
     - `50_showcase/07_deadline_lock` (deadline at the baseline finish);
     - `08_api/25_what_if_preview` (scenario buttons).
+
+---
+
+## 8. Rencana: the 19 features asked for on 8 Dec 2026, checked against Gantt 10.1.1 PRO
+
+Checked against the trial's own samples (`F:\_data\DHTMLX\_x\gantt_trial\samples\50_showcase`, the same library Weave runs),
+three online demos (PERT, enterprise, splitter panels), the React wrapper's props (`tasks, links, calendars, resources,
+resourceAssignments, baselines, markers, plugins, templates, config` incl. `layout`, `filter, resourceFilter, groupTasks,
+customLightbox, inlineEditors`) and Weave's data. Rencana today: zoom Minggu/Bulan/Kuartal, today line, group by
+Proyek/Tim/Tipe/Health, critical path + slack column (one project), baselines, auto scheduling with preview, save, undo,
+the DHTMLX dialog with PIC and constraint.
+
+Everything below is in Gantt PRO (the evaluation build has it); none needs the separate Planning Engine. Only PERT done
+the DHTMLX way needs another product (DHTMLX Diagram, own licence).
+
+| # | Asked | Sample | Verdict | Size | Needs |
+|---|---|---|---|---|---|
+| 1 | Search bar for tasks | (filter) | Yes | ½ d | `filter` prop on project, type, PIC |
+| 2 | Filter on PIC, bars coloured by PIC (single resource per task) | 19_single_resource | Yes | ½ d | PIC chips; lane colours exist |
+| 3 | Several views + zoom to fit | 21_zoom_to_fit | Yes | ½ d | add Hari and Tahun; "Pas" fits the shown project(s) |
+| 4 | Highlight drag position | 24_highlight_drag | Yes | ½ d | task layer while dragging |
+| 5 | Task label position, optional | 26_task_label_position_controls | Yes | ½ d | toggle inside / right / left / off |
+| 6 | Progress line, show / hide | 30_progress_line | Yes | ½–1 d | expected % at today from the plan window vs approved progress |
+| 7 | Deadline + lock | 07_deadline_lock | Yes | 1 d | deadline = baseline (R0) finish; overrun shaded; lock = FNLT constraint (exists) |
+| 8 | Show slack (critical path & slack) | 04_critical_path_slack | Yes | ½ d | slack column exists; add the dashed float bar + toggle. Means little without links |
+| 9 | Splitter panels for allocated vs logged hours | 18_grid_sections | Yes | 1 d | pinned right grid Alokasi · Tercatat · Sisa · % with a splitter |
+| 10 | Person load under the chart (enterprise demo) | 01_advanced, 09_resource_histogram | Yes | 2–3 d | people = Automation (ph_team); assignments = planned PICs (v15); hours = allocation spread over working days; capacity 8 h/day − holidays; red over capacity |
+| 11 | Drag & drop to assign (team planner) | 09_team_planner | Yes | 1–2 d | drag a bar between Tim lanes, or a person from the load panel onto a task; saved with ph_plan_apply (people) |
+| 12 | Bottleneck focus (work & material resources) | 10_work_material_resources | Yes, work side | +1 d on #10 | days over capacity marked, jump to the next one, the tasks behind it. No material/equipment data in Weave |
+| 13 | Health indicators on the Health group | 05_indicators | Yes | 1–2 d | icons per row: health, signals, deadline met / tight / slipping; "only what needs action". The signals table exists (v12) but nothing sets it yet: add to #16 |
+| 14 | S-curve per project (one project selected) | 27_s_curve | Yes | 1–2 d | planned hours (allocation over the plan), logged hours (Weave), earned (progress × allocation) |
+| 15 | Work calendars, days off | 13_work_calendar_scheduling_clear | Yes, in two steps | 1 d + 1–2 d | the company calendar is EMPTY today: `ph_calendar_holidays` was never filled (step 6e). Step 1: read #36's `public.holidays` (migration). Step 2: personal leave needs future leave from the attendance system |
+| 16 | Custom task editor | 31_custom_task_editor | Yes | 2 d | our own React dialog through `customLightbox`: dates, PIC chips with their load, hours, constraint, deadline lock, signals |
+| 17 | Effort-driven planning | 37_effort_driven_planning | Yes, after a decision | 2–3 d | `config.effort` (PRO): hours fixed, more PICs → shorter. Decide what stays fixed when a PIC is added; after #10 |
+| 18 | Split tasks (propose a split) | 33_split_tasks | Yes, the biggest | 3–5 d | the plan keeps one start/finish per type: needs plan segments (table + migration), saving, scheduling with pauses, project page and TV |
+| 19 | PERT chart | online demo (DHTMLX Diagram) | Later | ½–1 d own SVG, or Diagram licence | needs links first: only projects with MPP column P or an XML import have them |
+
+Count: **16 of 19 can be built on what Weave has** (9 small, 7 medium), **2 need a decision or new data** (effort-driven,
+split tasks), **1 needs links first** (PERT). The material part of #12 does not apply (no equipment data).
+
+Proposed order (all toggles off by default, so the chart stays calm):
+1. ≈ 3 days: #1–#9.
+2. ≈ 6–8 days: #10 + #12, #15 step 1, #11, #16 (+ signals → #13), #14.
+3. After decisions: #15 step 2 (leave from attendance), #17, #18, #19.
+
+Gate: all of it runs on the DHTMLX evaluation build (30 days from 3 Dec; the library itself says "evaluation expired"
+about 31 Jan 2027). Buying Gantt PRO (step A2) comes before phase 2.

@@ -127,6 +127,31 @@ export function sortProjects(list: PhProject[], by: SortKey): PhProject[] {
 export type Filters = { q: string; project: number[]; type: number[]; pic: string[]; health: string[]; from: string; to: string; asOf: string };
 export const NO_FILTERS: Filters = { q: '', project: [], type: [], pic: [], health: [], from: '', to: '', asOf: '' };
 
+// Period presets of the filter bar (owner, 8 Dec): they fill "Dari" and "Sampai"; a quarter is Jan–Mar, Apr–Jun, …
+export type PeriodPreset = 'bulan-ini' | 'bulan-lalu' | 'kuartal-ini' | 'kuartal-depan' | 'tahun-ini' | 'tahun-depan';
+export const PERIODS: { id: PeriodPreset; label: string }[] = [
+  { id: 'bulan-ini', label: 'Bulan ini' }, { id: 'bulan-lalu', label: 'Bulan lalu' }, { id: 'kuartal-ini', label: 'Kuartal ini' },
+  { id: 'kuartal-depan', label: 'Kuartal depan' }, { id: 'tahun-ini', label: 'Tahun ini' }, { id: 'tahun-depan', label: 'Tahun depan' },
+];
+export function periodRange(id: PeriodPreset, today: string): { from: string; to: string } {
+  const y = +today.slice(0, 4), m = +today.slice(5, 7) - 1;            // month counted from 0
+  const span = (y0: number, m0: number, months: number) => ({
+    from: new Date(Date.UTC(y0, m0, 1)).toISOString().slice(0, 10),
+    to: new Date(Date.UTC(y0, m0 + months, 0)).toISOString().slice(0, 10),   // day 0 of the next month = the last day
+  });
+  const q = m - (m % 3);
+  switch (id) {
+    case 'bulan-ini': return span(y, m, 1);
+    case 'bulan-lalu': return span(y, m - 1, 1);
+    case 'kuartal-ini': return span(y, q, 3);
+    case 'kuartal-depan': return span(y, q + 3, 3);
+    case 'tahun-ini': return span(y, 0, 12);
+    case 'tahun-depan': return span(y + 1, 0, 12);
+  }
+}
+export const periodOf = (from: string, to: string, today: string): PeriodPreset | '' =>
+  (from && to && PERIODS.find(p => { const r = periodRange(p.id, today); return r.from === from && r.to === to; })?.id) || '';
+
 export function filtersToParams(f: Filters): URLSearchParams {
   const p = new URLSearchParams();
   if (f.q) p.set('q', f.q);

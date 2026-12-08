@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Search, Upload } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Gate, Nav, TABS, type PhAccess, type TabId } from '@/components/proyek/Shell';
-import { filterData, filtersFromParams, filtersToParams, NO_FILTERS, type Filters, type PhData } from '@/lib/projectHours/explorer';
+import { filterData, filtersFromParams, filtersToParams, NO_FILTERS, PERIODS, periodOf, periodRange, type Filters, type PeriodPreset, type PhData } from '@/lib/projectHours/explorer';
 import { RingkasanTab } from '@/components/proyek/Ringkasan';
 import { ProjectDrawer, ProyekTab } from '@/components/proyek/Proyek';
 import { TimTab } from '@/components/proyek/Tim';
@@ -75,7 +75,7 @@ function Explorer({ access, name }: { access: PhAccess; name: string }) {
           {tab === 'ringkasan' && <RingkasanTab data={view} onOpen={setOpen} />}
           {tab === 'proyek' && <ProyekTab data={view} all={data} canUpload={access.can_upload} health={filters.health} setHealth={h => set({ health: h })} onOpen={setOpen} />}
           {tab === 'tim' && <TimTab data={view} />}
-          {tab === 'timeline' && <TimelineTab data={view} />}
+          {tab === 'timeline' && <TimelineTab data={view} from={filters.from} to={filters.to} />}
           {tab === 'laporan' && <LaporanTab data={view} />}
         </>
       )}
@@ -92,6 +92,10 @@ function FilterBar({ data, filters, set, tab }: { data: PhData; filters: Filters
     <div className="ph-filters" role="group" aria-label="Filter">
       <span className="ph-field"><label htmlFor="f-asof">Per tanggal</label>
         <input id="f-asof" type="date" value={filters.asOf || data.ref_date} onChange={e => set({ asOf: e.target.value === data.ref_date && !filters.asOf ? '' : e.target.value })} /></span>
+      <span className="ph-field"><label htmlFor="f-period">Periode</label>
+        <select id="f-period" value={periodOf(filters.from, filters.to, data.today)} onChange={e => set(e.target.value ? periodRange(e.target.value as PeriodPreset, data.today) : { from: '', to: '' })}>
+          <option value="">{filters.from || filters.to ? 'Tanggal sendiri' : 'Semua'}</option>{PERIODS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+        </select></span>
       <span className="ph-field"><label htmlFor="f-from">Dari</label><input id="f-from" type="date" value={filters.from} onChange={e => set({ from: e.target.value })} /></span>
       <span className="ph-field"><label htmlFor="f-to">Sampai</label><input id="f-to" type="date" value={filters.to} onChange={e => set({ to: e.target.value })} /></span>
       <span className="ph-field"><label htmlFor="f-project">Proyek</label>
