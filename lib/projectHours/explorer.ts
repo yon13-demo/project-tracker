@@ -20,6 +20,7 @@ export type PhProject = {
   late: number; bentrok: number; prog_vs_hours: string; plan_start: string | null; plan_finish: string | null;
   pics: string[]; types: PhTypeRow[];
   remarks?: string | null; mgmt_note?: string | null; project_id?: string | null; project_name?: string | null; alarm_text?: string;
+  demo?: boolean;   // v25: a demo project (a copy of a plan to try Rencana on); never on the TV
 };
 
 export type PhPicWeek = { start: string; hours: number; bentrok_days: number };

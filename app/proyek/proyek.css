@@ -50,6 +50,8 @@
 .ph :where(h1, h2, h3, p) { margin: 0; }
 .ph :where(a) { color: inherit; }
 .ph-wrap { max-width: 1400px; margin: 0 auto; }
+/* Rencana uses the whole window: the Gantt needs the width more than the reading line does. */
+.ph-wrap.ph-wrap-full { max-width: none; }
 .ph-muted { color: var(--ph-muted); }
 .ph-num { font-variant-numeric: tabular-nums; }
 
@@ -665,3 +667,48 @@
 .ph-rg-scope { margin-bottom: 0; }
 .ph-rg-scope .ph-rg-search { margin-left: auto; }
 .ph-menu-note { margin: 6px 8px 2px; font-size: 12px; color: var(--ph-amber); }
+
+/* A clash's work types are links to their row; the row found flashes once. */
+.ph-rg-bn-item { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.ph-rg-bn-item:hover { text-decoration-color: currentColor; }
+.ph-rg .gantt_row.ph-rg-flash { animation: ph-rg-flash 1.4s var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
+@keyframes ph-rg-flash { from { background: color-mix(in srgb, var(--ph-amber) 30%, transparent); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .ph-rg .gantt_row.ph-rg-flash { animation: none; outline: 2px solid var(--ph-amber); outline-offset: -2px; } }
+
+/* The grid's inline editors (Mulai, Selesai, Durasi, Jam): the cell becomes the field. */
+.ph-rg .gantt_grid_editor_placeholder .ph-ie { width: 100%; height: 100%; box-sizing: border-box; border: 2px solid var(--ph-blue, #2a78d6); border-radius: 6px;
+  padding: 0 6px; font: inherit; font-size: 13px; background: var(--ph-card, #fff); color: inherit; text-align: right; }
+.ph-rg .gantt_grid_editor_placeholder input[type=date].ph-ie { text-align: left; padding: 0 4px; }
+@media (hover: hover) and (pointer: fine) {
+  .ph-rg.ph-rg-edit .gantt_grid_data .gantt_row:not(.ph-g-parent) .gantt_cell[data-column-name=start_date],
+  .ph-rg.ph-rg-edit .gantt_grid_data .gantt_row:not(.ph-g-parent) .gantt_cell[data-column-name=finish],
+  .ph-rg.ph-rg-edit .gantt_grid_data .gantt_row:not(.ph-g-parent) .gantt_cell[data-column-name=dur],
+  .ph-rg.ph-rg-edit .gantt_grid_data .gantt_row:not(.ph-g-parent) .gantt_cell[data-column-name=hours] { cursor: text; }
+}
+
+/* Scissors (Gunting), as DHTMLX's split-tasks demo: the cut line on the day a click would cut, its dashes marching;
+   after the cut, the pause opens from the line (tv-motion's ease-out; nothing moves under reduced motion). */
+.ph-rg .ph-cut-prev { position: absolute; left: 0; top: 0; width: 0; z-index: 5; pointer-events: none; display: none; }
+.ph-rg .ph-cut-prev .ln { position: absolute; left: -1px; top: 0; bottom: 0; width: 2px;
+  background: repeating-linear-gradient(to bottom, var(--ph-red) 0 5px, transparent 5px 9px); background-size: 2px 9px;
+  animation: ph-cut-dash 420ms linear infinite; }
+.ph-rg .ph-cut-prev .ic { position: absolute; left: -11px; top: -20px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--ph-red); color: #fff; box-shadow: 0 0 0 2px var(--ph-card); }
+.ph-rg .ph-cut-prev .lb { position: absolute; left: 14px; top: -18px; white-space: nowrap; font-size: 11px; font-weight: 600; color: var(--ph-red);
+  background: var(--ph-card); padding: 1px 6px; border-radius: 6px; }
+@keyframes ph-cut-dash { to { background-position: 0 9px; } }
+.ph-rg .ph-cut-open { position: absolute; z-index: 4; pointer-events: none; transform-origin: left center; border-radius: 4px;
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ph-red) 30%, transparent) 0 5px, transparent 5px 10px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ph-red) 55%, transparent); }
+@media (prefers-reduced-motion: reduce) { .ph-rg .ph-cut-prev .ln { animation: none; } }
+
+/* A demo project (v25): a small tag next to its name. */
+.ph-demo-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .02em;
+  color: var(--ph-amber); background: color-mix(in srgb, var(--ph-amber) 14%, transparent); vertical-align: 1px; }
+
+/* PIC column: overlapping initials in each person's colour, names on hover. */
+.ph-rg .ph-pics { display: inline-flex; align-items: center; vertical-align: middle; }
+.ph-rg .ph-pics .ph-av { width: 22px; height: 22px; font-size: 10px; box-shadow: 0 0 0 2px var(--ph-card); }
+.ph-rg .ph-pics .ph-av + .ph-av { margin-left: -3px; }
+.ph-rg .ph-pics .ph-av-more { background: var(--ph-grey, #94a3b8); }
+.ph-rg .ph-pics .ph-av-log { background: transparent; color: var(--ph-muted, #64748b); box-shadow: inset 0 0 0 1.5px currentColor; }

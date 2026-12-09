@@ -225,11 +225,17 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     for (const pg of Object.values(plans)) for (const pe of pg?.people ?? []) m.set(`${pe.task_id}:${pe.profile_id}`, pe.share);
     return m;
   }, [plans]);
-  const loads = useMemo<Loads>(() => personLoads(tasks.filter(t => t.type === 'task' && t.task_id && t.assigned?.length && !t.unscheduled
-      && t.start_date instanceof Date && t.end_date instanceof Date)
+  // One plan task counts once: two workbook rows can point at the same Weave project (Montreal #1 and #2 are one project
+  // in Weave), and the same plan would otherwise load its people twice.
+  // A demo project (v25) copies a real plan and its people: it counts only when it is the project shown, else everyone
+  // in it would be loaded twice.
+  const demoIds = useMemo(() => new Set(data.projects.filter(p => p.demo && p.project_id).map(p => p.project_id!)), [data.projects]);
+  const loads = useMemo<Loads>(() => personLoads(tasks.filter((t, i, all) => t.type === 'task' && t.task_id && t.assigned?.length && !t.unscheduled
+      && t.start_date instanceof Date && t.end_date instanceof Date && all.findIndex(x => x.task_id === t.task_id) === i
+      && (!demoIds.has(t.project_id ?? '') || all.every(x => x.type !== 'task' || demoIds.has(x.project_id ?? ''))))
     .map<LoadItem>(t => ({ id: String(t.id), project: t.project, text: t.text, start: isoDay(t.start_date)!, finish: lastDay(t.end_date)!,
       alloc: Number(t.alloc) || 0, people: t.assigned!.map(id => ({ id, share: shareOfPic.get(`${t.task_id}:${id}`) ?? null })), segments: t.segments })),
-  wpw, holidaySet), [tasks, shareOfPic, wpw, holidaySet]);
+  wpw, holidaySet), [tasks, shareOfPic, wpw, holidaySet, demoIds]);
   const bnecks = useMemo(() => bottlenecks(loads, hpd, today, wpw, holidaySet).filter(b => nameOf.has(b.person)), [loads, hpd, today, wpw, holidaySet, nameOf]);
   useEffect(() => { setBnFocus(f => (f != null && f >= bnecks.length ? null : f)); }, [bnecks.length]);
   const focusItems = useMemo(() => new Set(bnFocus != null ? bnecks[bnFocus]?.items ?? [] : []), [bnFocus, bnecks]);
@@ -323,7 +329,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
 
   const columns = useMemo(() => [
     { name: 'text', label: 'Pekerjaan', tree: true, width: '*', min_width: 220, template: (t: Row) => {
-      if (!t.$group_id && !t.$virtual) return esc(t.text);
+      if (!t.$group_id && !t.$virtual) return t.type === 'project' && demoIds.has(t.project_id ?? '') ? `${esc(t.text)} <span class="ph-demo-tag" title="Proyek demo untuk mencoba Rencana; tidak tampil di TV">DEMO</span>` : esc(t.text);
       // A lane: avatar (Tim), name and its totals
       // The chart gives lane rows ids of its own: find the lane by its (unique) name.
       const [name, meta] = String(t.text).split(' — ');
@@ -333,12 +339,27 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     } },
     { name: 'pic', label: 'PIC', width: 84, template: (t: Row) => {
       if (t.$group_id || t.$virtual) return '';
-      // Planned people in full colour; without a plan, the last person who logged hours (Weave), muted.
-      return t.assigned?.length ? esc(picText(t)) : t.pic ? `<span class="ph-muted" title="Terakhir mencatat jam di Weave; belum ditugaskan di plan">${esc(t.pic)}</span>` : '';
+      // Initials in each person's colour (owner 9 Dec: names took the column's width); the names on hover. Planned people
+      // in full colour; without a plan, the last person who logged hours (Weave), muted.
+      if (t.assigned?.length) {
+        const shown = t.assigned.slice(0, 3), more = t.assigned.length - shown.length;
+        return `<span class="ph-pics" title="${esc(picText(t))}" aria-label="PIC: ${esc(picText(t))}">${shown.map(id => {
+          const n = nameOf.get(id) ?? '?';
+          return `<span class="ph-av" style="background:${colorOf.get(id) ?? '#64748b'}">${esc(initials(n))}</span>`;
+        }).join('')}${more > 0 ? `<span class="ph-av ph-av-more">+${more}</span>` : ''}</span>`;
+      }
+      return t.pic ? `<span class="ph-pics" title="Terakhir mencatat jam di Weave (${esc(t.pic)}); belum ditugaskan di plan" aria-label="Log Weave: ${esc(t.pic)}"><span class="ph-av ph-av-log">${esc(initials(t.pic))}</span></span>` : '';
     } },
-    { name: 'start_date', label: 'Mulai', align: 'center', width: 90, template: (t: Row) => (t.unscheduled || t.$group_id ? '' : fmtDate(isoDay(t.start_date)) + offMark(offOf(t).s, 'Mulai')) },
-    { name: 'finish', label: 'Selesai', align: 'center', width: 90, template: (t: Row) => (t.unscheduled || t.$group_id ? '' : fmtDate(lastDay(t.end_date)) + offMark(offOf(t).f, 'Selesai')) },
-    { name: 'hours', label: 'Jam', align: 'right', width: 88, template: (t: GanttRow) => t.hours ?? '' },
+    // Planners edit in the grid (owner 9 Dec): a click on Mulai or Selesai opens a date picker, Durasi and Jam a number.
+    // The edit goes through the chart like a drag (successors follow, Simpan saves); see the editors below.
+    { name: 'start_date', label: 'Mulai', align: 'center', width: 90, ...(canPlan ? { editor: { type: 'ph_start', map_to: 'auto' } } : {}),
+      template: (t: Row) => (t.unscheduled || t.$group_id ? '' : fmtDate(isoDay(t.start_date)) + offMark(offOf(t).s, 'Mulai')) },
+    { name: 'finish', label: 'Selesai', align: 'center', width: 90, ...(canPlan ? { editor: { type: 'ph_finish', map_to: 'auto' } } : {}),
+      template: (t: Row) => (t.unscheduled || t.$group_id ? '' : fmtDate(lastDay(t.end_date)) + offMark(offOf(t).f, 'Selesai')) },
+    { name: 'dur', label: 'Durasi', align: 'right', width: 64, ...(canPlan ? { editor: { type: 'ph_days', map_to: 'auto' } } : {}),
+      template: (t: Row) => (t.unscheduled || t.$group_id || t.type === 'project' || t.duration == null ? '' : `${Math.round(Number(t.duration))} hr`) },
+    { name: 'hours', label: 'Jam', align: 'right', width: 88, ...(canPlan ? { editor: { type: 'ph_hours', map_to: 'auto' } } : {}),
+      template: (t: Row) => (t.type === 'task' && !t.$group_id && t.alloc != null ? `${Math.round(Number(t.actual) || 0)} / ${nfL.format(Number(t.alloc) || 0)} h` : t.hours ?? '') },
     ...(group === 'status' || actionOnly ? [{ name: 'health', label: 'Status', width: 178, template: (t: Row) => {
       const h = healthRef.current.get(String(t.id));
       if (!h) return '';
@@ -356,7 +377,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
         const v = slack.get(String(t.id))!;
         return v < 0 ? `<span class="ph-rg-neg" title="Tanggal ini melanggar link/constraint sebanyak ${-v} hari kerja">${v} hr</span>` : `${v} hr`;
       } }] : []),
-  ], [critical, slack, group, colorOf, nameOf, laneKeys, actionOnly]);   // eslint-disable-line react-hooks/exhaustive-deps
+  ], [critical, slack, group, colorOf, nameOf, laneKeys, actionOnly, canPlan, demoIds]);   // eslint-disable-line react-hooks/exhaustive-deps
   const healthRef = useRef(health);
   healthRef.current = health;
 
@@ -380,7 +401,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     correct_work_time: false,
     duration_unit: 'day',
     columns,
-    grid_width: 622 + (critical ? 50 : 0) + (group === 'status' || actionOnly ? 178 : 0),
+    grid_width: 686 + (critical ? 50 : 0) + (group === 'status' || actionOnly ? 178 : 0),
     row_height: 38,
     bar_height: 20,
     open_tree_initially: true,
@@ -563,6 +584,8 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     const r = cutAt(s0, f0, t.segments, at, cutDays, wpw, holidaySet);
     if (!r) { setMsg({ kind: 'error', text: 'Klik di dalam bar, setelah hari pertamanya.' }); return; }
     applyToChart(rowId, barPatch(t, r));
+    const next = (r.segs ?? []).map(x => x.start).filter(x => x >= at).sort()[0];
+    if (next) setTimeout(() => cutFx.current?.(rowId, at, next), 40);
     setTimeout(() => setMsg({ kind: 'ok', text: `${t.project} · ${t.text}: dijeda ${cutDays} hari kerja mulai ${fmtDate(at)}; selesai ${fmtDate(f0)} → ${fmtDate(r.finish)}. Ubah atau hapus jedanya di editor (klik dua kali), lalu Simpan.` }), 0);
   }
   const cutRef = useRef(cutRow);
@@ -581,19 +604,34 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
       return { ...r, ...barPatch(r, fit) };
     });
   }
-  // "Lihat" on a bottleneck: scroll to its first day, its work types marked.
+  // "Lihat" on a bottleneck: down to its first work type (its group opened), across to its first day; its types marked.
   function focusBottleneck(i: number | null) {
     setBnFocus(i);
     const b = i == null ? null : bnecks[i];
-    if (b && gi) setTimeout(() => gi.scrollTo(Math.max(0, gi.posFromDate(day(b.start)) - 160), null), 50);
+    if (b) showRow(b.items[0], b.start);
+  }
+  // One row on screen: the row in the middle of the chart, its date (else the bar's start) near the left.
+  function showRow(id: string | undefined, at?: string) {
+    if (!gi || !id) return;
+    setTimeout(() => {
+      if (!gi.isTaskExists(id)) return;
+      try { gi.showTask(id); } catch { /* a row hidden by a filter */ }
+      const t = gi.getTask(id) as Row;
+      const x = at ? day(at) : t.start_date instanceof Date ? t.start_date : null;
+      if (x) gi.scrollTo(Math.max(0, gi.posFromDate(x) - 160), null);
+      const el = document.querySelector(`.ph-rg .gantt_row[data-task-id="${CSS.escape(id)}"]`);
+      if (el) { el.classList.remove('ph-rg-flash'); void (el as HTMLElement).offsetWidth; el.classList.add('ph-rg-flash'); setTimeout(() => el.classList.remove('ph-rg-flash'), 1500); }
+    }, 60);
   }
 
   // ── Layers drawn on the timeline (as DHTMLX's samples do): progress line, deadline overrun, slack bars, drag position.
   // They read `flags` when the chart draws, so a toggle only needs a render.
   const scrollX = useRef(0);
   const lockAt = useRef(0);   // when the deadline lock last stopped a drag: its message outlives the save that follows
-  const flags = useRef({ prog: false, deadlines: false, lock: false, slack: false, slackMap: new Map<string, number>(), dragId: '', today: new Date(), cut: false, dragEnd: 0 });
-  Object.assign(flags.current, { prog: progLine, deadlines: deadlinesOn, lock: lockOn, slack: slackOn, slackMap: slack, today: new Date(`${today}T00:00:00`), cut: cutOn && canPlan });
+  const flags = useRef({ prog: false, deadlines: false, lock: false, slack: false, slackMap: new Map<string, number>(), dragId: '', today: new Date(), cut: false, dragEnd: 0, cutDays: 5 });
+  Object.assign(flags.current, { prog: progLine, deadlines: deadlinesOn, lock: lockOn, slack: slackOn, slackMap: slack, today: new Date(`${today}T00:00:00`), cut: cutOn && canPlan, cutDays });
+  // the pause that just opened, played once from the cut line (set by the chart effect below)
+  const cutFx = useRef<((rowId: string, at: string, until: string) => void) | null>(null);
   useEffect(() => {
     const g = gi as unknown as GanttLayers | undefined;
     if (!g) return;
@@ -670,6 +708,56 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     }));
     };
     addLayers();
+    // Scissors, as DHTMLX's split-tasks demo: over a planned bar, a dashed cut line with marching dashes and a scissors
+    // badge sits on the day a click would cut (with the pause it would make); after the click the pause opens from there.
+    const host = () => g.$task_data as HTMLElement | undefined;
+    let prev: HTMLDivElement | null = null;
+    const hidePrev = () => { if (prev) prev.style.display = 'none'; };
+    const onMove = (ev: MouseEvent) => {
+      const f = flags.current, H = host(), el = (ev.target as Element | null)?.closest?.('.gantt_task_line') as HTMLElement | null;
+      if (!f.cut || f.dragId || !H || !el) return hidePrev();
+      const id = el.getAttribute('data-task-id') ?? el.getAttribute('task_id');
+      if (!id || !g.isTaskExists(id)) return hidePrev();
+      const t = g.getTask(id) as Row;
+      if (t.type !== 'task' || !t.task_id || t.source !== 'plan' || !(t.start_date instanceof Date) || !(t.end_date instanceof Date)) return hidePrev();
+      const p0 = g.dateFromPos(g.utils.dom.getRelativeEventPosition(ev, H).x), d = new Date(p0.getFullYear(), p0.getMonth(), p0.getDate()), at = isoDay(d)!;
+      const O = offRef.current, days = workDaysOf(isoDay(t.start_date)!, lastDay(t.end_date)!, t.segments, O.wpw, O.holidays);
+      if (days.length < 2 || at <= days[0] || at > days[days.length - 1]) return hidePrev();
+      const pos = g.getTaskPosition(t, t.start_date, t.end_date), pad = Math.floor(((pos.rowHeight || 38) - pos.height) / 2);   // top = the row's
+      if (!prev || prev.parentElement !== H) {
+        prev?.remove();
+        prev = document.createElement('div');
+        prev.className = 'ph-cut-prev';
+        prev.setAttribute('aria-hidden', 'true');
+        prev.innerHTML = '<i class="ln"></i><b class="ic"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg></b><span class="lb"></span>';
+        H.appendChild(prev);
+      }
+      prev.style.display = 'block';
+      prev.style.transform = `translate(${Math.round(g.posFromDate(d))}px, ${Math.round(pos.top + pad) - 7}px)`;
+      prev.style.height = `${Math.round(pos.height) + 14}px`;
+      prev.querySelector('.lb')!.textContent = `jeda ${f.cutDays} hr · ${fmtDate(at)}`;
+    };
+    const wrap = wrapRef.current;
+    wrap?.addEventListener('mousemove', onMove);
+    wrap?.addEventListener('mouseleave', hidePrev);
+    cutFx.current = (rowId, at, until) => {
+      hidePrev();
+      const H = host();
+      if (!H || !g.isTaskExists(rowId) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const t = g.getTask(rowId) as Row, pos = g.getTaskPosition(t, day(at), day(until)), pad = Math.floor(((pos.rowHeight || 38) - pos.height) / 2);
+      const gap = document.createElement('div');
+      gap.className = 'ph-cut-open';
+      gap.setAttribute('aria-hidden', 'true');
+      Object.assign(gap.style, { left: `${pos.left}px`, top: `${pos.top + pad - 3}px`, width: `${Math.max(2, pos.width)}px`, height: `${pos.height + 6}px` });
+      H.appendChild(gap);
+      const ease = 'cubic-bezier(0.23, 1, 0.32, 1)';
+      gap.animate([{ transform: 'scaleX(0)', opacity: 1 }, { transform: 'scaleX(1)', opacity: 1 }], { duration: 420, easing: ease, fill: 'forwards' })
+        .finished.then(() => gap.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700, delay: 500, easing: ease, fill: 'forwards' }).finished)
+        .finally(() => gap.remove());
+      // the work after the cut slides to its new place
+      const el = H.querySelector(`.gantt_task_line[data-task-id="${CSS.escape(rowId)}"]`) as HTMLElement | null;
+      el?.animate([{ clipPath: `inset(0 0 0 ${Math.max(0, pos.left - (g.getTaskPosition(t, t.start_date, t.end_date).left))}px)`, opacity: 0.6 }, { clipPath: 'inset(0 0 0 0)', opacity: 1 }], { duration: 420, easing: ease });
+    };
     const evs = [
       g.attachEvent('onBeforeTaskDrag', (id: unknown) => { flags.current.dragId = String(id); return true; }),
       // Deadline lock (when on): a planned bar cannot be dragged past its deadline; it stops there.
@@ -700,7 +788,10 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
       g.attachEvent('onGanttScroll', (left: unknown) => { scrollX.current = Number(left) || 0; return true; }),
       g.attachEvent('onGanttLayoutReady', () => { addLayers(); const x = scrollX.current; setTimeout(() => g.scrollTo(x, null), 0); return true; }),
     ];
-    return () => { ids.forEach(id => g.removeTaskLayer(id)); evs.forEach(e => g.detachEvent(e)); };
+    return () => {
+      ids.forEach(id => g.removeTaskLayer(id)); evs.forEach(e => g.detachEvent(e));
+      wrap?.removeEventListener('mousemove', onMove); wrap?.removeEventListener('mouseleave', hidePrev); prev?.remove(); cutFx.current = null;
+    };
   }, [gi]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (pane !== 'gantt' || !gi) return;
@@ -753,6 +844,73 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     return () => { g.detachEvent(ev); g.detachEvent(noDelete); };
   }, [gi]);
 
+  // The grid's editors (owner 9 Dec: "edit with a click on Mulai or Selesai, a date picker; also Jam and the duration").
+  // Mulai moves the type and keeps its length; Selesai and Durasi change the length; Jam = the hours allocated. Only a
+  // planned, unfinished work type (a finished one never moves; a split type's length comes from its parts).
+  useEffect(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const g = ref.current?.instance as any;
+    if (!g?.config || !canPlan) return;
+    const at = (v: string) => new Date(`${v}T00:00:00`);
+    const input = (node: HTMLElement) => node.querySelector('input') as HTMLInputElement;
+    const field = (kind: 'date' | 'number', label: string, step = '1') => ({
+      show: (_id: unknown, _c: unknown, _cfg: unknown, ph: HTMLElement) => {
+        ph.innerHTML = kind === 'date' ? `<input type="date" class="ph-ie" aria-label="${label}">`
+          : `<input type="number" class="ph-ie" min="0" step="${step}" inputmode="decimal" aria-label="${label}">`;
+      },
+      hide: () => {},
+      focus: (node: HTMLElement) => { const i = input(node); i.focus(); if (kind === 'date') { try { i.showPicker?.(); } catch { /* not allowed without a click */ } } else i.select(); },
+      get_value: (_id: unknown, _c: unknown, node: HTMLElement) => input(node).value,
+    });
+    const edit = (id: string, fn: (t: Row) => void) => { const t = g.getTask(id) as Row; fn(t); g.updateTask(id); };
+    Object.assign(g.config.editor_types, {
+      ph_start: { ...field('date', 'Tanggal mulai'),
+        set_value: (_v: unknown, id: string, _c: unknown, node: HTMLElement) => { input(node).value = isoDay(g.getTask(id).start_date) ?? ''; },
+        is_changed: (v: string, id: string) => v !== isoDay(g.getTask(id).start_date),
+        is_valid: (v: string) => /^\d{4}-\d\d-\d\d$/.test(v),
+        save: (id: string, _c: unknown, node: HTMLElement) => edit(id, t => {
+          const s = at(input(node).value);
+          t.start_date = s; t.end_date = g.calculateEndDate({ start_date: s, duration: t.duration, task: t });
+        }) },
+      ph_finish: { ...field('date', 'Tanggal selesai'),
+        set_value: (_v: unknown, id: string, _c: unknown, node: HTMLElement) => { input(node).value = lastDay(g.getTask(id).end_date) ?? ''; },
+        is_changed: (v: string, id: string) => v !== lastDay(g.getTask(id).end_date),
+        is_valid: (v: string, id: string) => /^\d{4}-\d\d-\d\d$/.test(v) && v >= (isoDay(g.getTask(id).start_date) ?? ''),
+        save: (id: string, _c: unknown, node: HTMLElement) => edit(id, t => {
+          const e = new Date(at(input(node).value).getTime() + 864e5);   // the chart's end is exclusive
+          t.end_date = e; t.duration = Math.max(1, g.calculateDuration({ start_date: t.start_date, end_date: e, task: t }));
+        }) },
+      ph_days: { ...field('number', 'Durasi (hari kerja)'),
+        set_value: (_v: unknown, id: string, _c: unknown, node: HTMLElement) => { input(node).value = String(Math.round(Number(g.getTask(id).duration) || 0)); },
+        is_changed: (v: string, id: string) => Number(v) !== Math.round(Number(g.getTask(id).duration) || 0),
+        is_valid: (v: string) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 2000,
+        save: (id: string, _c: unknown, node: HTMLElement) => edit(id, t => {
+          t.duration = Number(input(node).value);
+          t.end_date = g.calculateEndDate({ start_date: t.start_date, duration: t.duration, task: t });
+        }) },
+      ph_hours: { ...field('number', 'Jam dialokasikan', '0.5'),
+        set_value: (_v: unknown, id: string, _c: unknown, node: HTMLElement) => { input(node).value = String(Number(g.getTask(id).alloc) || 0); },
+        is_changed: (v: string, id: string) => Number(v) !== (Number(g.getTask(id).alloc) || 0),
+        is_valid: (v: string) => v.trim() !== '' && Number(v) >= 0 && Number(v) <= 100000,
+        save: (id: string, _c: unknown, node: HTMLElement) => edit(id, t => { t.alloc = Math.round(Number(input(node).value) * 10) / 10; }) },
+    });
+    const ie = g.ext?.inlineEditors;
+    if (!ie) return;
+    const ev = ie.attachEvent('onBeforeEditStart', (st: { id: string; columnName: string }) => {
+      if (!g.isTaskExists(st.id)) return false;
+      const t = g.getTask(st.id) as Row;
+      if (t.$group_id || t.$virtual || t.type !== 'task' || !t.task_id) return false;           // only a planned work type
+      if (st.columnName === 'hours') return true;
+      if (t.unscheduled || t.kind === 'done') return false;                                   // a finished type stays put
+      if (st.columnName === 'dur' && (t.segments?.length ?? 0) >= 2) {
+        setMsg({ kind: 'error', text: 'Tipe ini dibagi (ada jeda): ubah lamanya lewat editor tugas (klik dua kali).' });
+        return false;
+      }
+      return true;
+    });
+    return () => { ie.detachEvent(ev); };
+  }, [gi, canPlan]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   // Scroll the chart (not the page) so today sits a little in from the left.
   const goToday = () => {
     const g = ref.current?.instance;
@@ -778,10 +936,11 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     setBusy(false);
     setMsg(failed.length ? { kind: 'error', text: failed.join(' · ') } : { kind: 'ok', text: `Tersimpan: ${done.join(', ')}.` });
   }
-  async function call(fn: 'ph_plan_undo' | 'ph_plan_baseline_take', okText: string) {
+  async function call(fn: 'ph_plan_undo' | 'ph_plan_baseline_take' | 'ph_demo_reset', okText: string) {
     if (!onlyProject?.project_id || !onlyPlan?.plan) return;
     setBusy(true); setMsg(null);
-    const { error } = await supabase.rpc(fn, { p_project: onlyProject.project_id, p_version: onlyPlan.plan.version });
+    const { error } = await supabase.rpc(fn, fn === 'ph_demo_reset' ? { p_project: onlyProject.project_id }
+      : { p_project: onlyProject.project_id, p_version: onlyPlan.plan.version });
     await onSaved();
     setBusy(false);
     setMsg(error ? { kind: 'error', text: error.message } : { kind: 'ok', text: okText });
@@ -875,6 +1034,9 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
                 <button className="ph-chip" disabled={busy || pending.length > 0}
                   onClick={() => { if (window.confirm(`Jadikan plan ${onlyProject?.name} saat ini sebagai baseline baru? Baseline lama tetap disimpan.`)) call('ph_plan_baseline_take', 'Baseline baru disimpan.'); }}
                   title="Plan saat ini menjadi baseline (garis abu-abu) untuk dibandingkan nanti"><Flag size={14} />Jadikan baseline</button>
+                {onlyProject?.demo && <button className="ph-chip" disabled={busy || pending.length > 0}
+                  onClick={() => { if (window.confirm(`Kembalikan ${onlyProject.name} menjadi salinan plan aslinya? Semua perubahan di demo hilang.`)) call('ph_demo_reset', 'Demo diulang: salinan plan aslinya lagi.'); }}
+                  title="Proyek demo: kembali ke salinan plan aslinya"><RotateCcw size={14} />Ulang demo</button>}
               </>}
             </span>
           )}
@@ -910,8 +1072,8 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
           links={links} onOpen={id => (gi as unknown as { showLightbox?: (id: string) => void } | undefined)?.showLightbox?.(id)} />
       ))}
       {pane === 'gantt' && loadOn && <LoadBar members={members} colorOf={colorOf} loads={loads} hpd={hpd} today={today} canPlan={canPlan}
-        bottlenecks={bnecks} focus={bnFocus} onFocus={focusBottleneck} labelOf={labelOf} />}
-      <div className={`ph-rg${loadOn ? ' ph-rg-tall' : ''}${cutOn && canPlan ? ' ph-rg-cut' : ''}`} ref={wrapRef} hidden={pane !== 'gantt'}>
+        bottlenecks={bnecks} focus={bnFocus} onFocus={focusBottleneck} onShow={id => showRow(id, bnFocus != null ? bnecks[bnFocus]?.start : undefined)} labelOf={labelOf} />}
+      <div className={`ph-rg${loadOn ? ' ph-rg-tall' : ''}${cutOn && canPlan ? ' ph-rg-cut' : ''}${canPlan ? ' ph-rg-edit' : ''}`} ref={wrapRef} hidden={pane !== 'gantt'}>
         <ReactGantt
           ref={ref}
           filter={filter}

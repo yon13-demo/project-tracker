@@ -13,11 +13,12 @@ type Member = { id: string; name: string };
 type Props = {
   members: Member[]; colorOf: Map<string, string>; loads: Loads; hpd: number; today: string; canPlan: boolean;
   bottlenecks: Bottleneck[]; focus: number | null; onFocus: (i: number | null) => void; labelOf: (id: string) => string;
+  onShow?: (id: string) => void;   // scroll the chart to one work type of the clash
 };
 const nf = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
 const initials = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('');
 
-export default function LoadBar({ members, colorOf, loads, hpd, today, canPlan, bottlenecks, focus, onFocus, labelOf }: Props) {
+export default function LoadBar({ members, colorOf, loads, hpd, today, canPlan, bottlenecks, focus, onFocus, labelOf, onShow }: Props) {
   const nameOf = new Map(members.map(m => [m.id, m.name]));
   const i = focus ?? 0;
   const b = bottlenecks[i];
@@ -47,7 +48,9 @@ export default function LoadBar({ members, colorOf, loads, hpd, today, canPlan, 
           </span>
           <span className="txt">
             <b>{nameOf.get(b.person) ?? b.person}</b> · {b.start === b.end ? fmtDate(b.start) : `${fmtDate(b.start)} – ${fmtDate(b.end)}`}
-            {' '}({b.days} hari kerja) · puncak <b className="ph-rg-late">{nf.format(b.peak)} j</b> dari {nf.format(hpd)} j/hari · {b.items.map(labelOf).join(', ')}
+            {' '}({b.days} hari kerja) · puncak <b className="ph-rg-late">{nf.format(b.peak)} j</b> dari {nf.format(hpd)} j/hari ·{' '}
+            {b.items.map((id, k) => <span key={id}>{k > 0 && ', '}<button type="button" className="ph-rg-bn-item" onClick={() => { if (focus !== i) onFocus(i); onShow?.(id); }}
+              title="Tampilkan tugas ini di Gantt">{labelOf(id)}</button></span>)}
           </span>
           <button className="ph-chip" aria-pressed={focus != null} onClick={() => onFocus(focus == null ? i : null)}><Crosshair size={13} />{focus == null ? 'Lihat' : 'Tutup'}</button>
         </>}
