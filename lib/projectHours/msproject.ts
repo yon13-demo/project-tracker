@@ -183,7 +183,7 @@ const ALIASES: Record<string, number> = {
   fat: 7, factoryacceptancetest: 7,
   testandcommissioning: 8, testcommissioning: 8,
 };
-export type Person = { id: string; full_name: string; name: string };
+export type Person = { id: string; full_name: string; name: string; aliases?: string[] };   // aliases: v24 ph_person_alias
 export type MsTypeRow = {
   slot: number; name: string; start: string | null; finish: string | null; hours: number;
   people: string[]; names: string[]; unknown: string[]; tasks: number[]; detail: number[]; fileNames: string[];
@@ -196,11 +196,22 @@ export type MsMapping = {
   missing: number[]; unknown: string[];
 };
 
+// A name from a file: an alias first (v24, edited in Akses: "Ijen" = Ijlaluddin), then the team name or full name, then a
+// first name or one word of a full name that only one person has ("Irsyad" = Muhammad Irsyad Anafi).
 export function matchPerson(name: string, team: Person[]): Person | null {
-  const k = name.trim().toLowerCase();
+  const k = name.trim().toLowerCase().replace(/\s+/g, ' ');
   if (!k) return null;
-  return team.find(p => p.name.toLowerCase() === k || p.full_name.toLowerCase() === k)
-    ?? team.find(p => p.full_name.toLowerCase().split(/\s+/)[0] === k) ?? null;
+  const aliased = team.filter(p => (p.aliases ?? []).includes(k));
+  if (aliased.length === 1) return aliased[0];
+  const parts = (p: Person) => p.full_name.toLowerCase().split(/\s+/);
+  const exact = team.find(p => p.name.toLowerCase() === k || p.full_name.toLowerCase() === k);
+  if (exact) return exact;
+  // a first name, only when one person has it ("Muhammad" is two people)
+  const first = team.filter(p => parts(p)[0] === k);
+  if (first.length === 1) return first[0];
+  // one word of a full name ("Irsyad" = Muhammad Irsyad Anafi), only when exactly one person has it
+  const word = team.filter(p => parts(p).includes(k));
+  return word.length === 1 ? word[0] : null;
 }
 
 // The types under root: by Weave Tipe (Text1 = 1..8) first, else by name; a name match only counts inside the
@@ -285,6 +296,10 @@ export function mapTypes(f: MsFile, root: number, team: Person[], picks: Record<
       }
     }
   }
+  // Two types whose tasks are interleaved in the file (IO list → Item List → Load list → Automation Configuration, master
+  // schedule 9 Dec) give links both ways between the types: a loop at type level. Such types overlap; neither link is kept.
+  const both = links.filter(l => links.some(r => r.from === l.to && r.to === l.from));
+  for (const l of both) links.splice(links.indexOf(l), 1);
   links.sort((a, b) => a.to - b.to || a.from - b.from);
   const baseline = rows.flatMap(r => {
     const bs = r.tasks.map(u => byUid.get(u)!.baseline).filter((b): b is NonNullable<MsTask['baseline']> => Boolean(b));

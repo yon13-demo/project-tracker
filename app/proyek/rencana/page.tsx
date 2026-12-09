@@ -25,6 +25,7 @@ function Rencana({ access, name }: { access: PhAccess; name: string }) {
   const [error, setError] = useState<string | null>(null);
   const [planNote, setPlanNote] = useState<string | null>(null);
   const [holidays, setHolidays] = useState<string[]>([]);
+  const [holidayNames, setHolidayNames] = useState<Record<string, string>>({});
   const [team, setTeam] = useState<TeamMember[] | null>(null);
 
   const load = useCallback(async () => {
@@ -41,7 +42,9 @@ function Rencana({ access, name }: { access: PhAccess; name: string }) {
     // Public holidays for the chart's calendar (ph_calendar, v13); without v13 the chart simply has none.
     const from = `${Number(ph.ref_date.slice(0, 4)) - 2}-01-01`, to = `${Number(ph.ref_date.slice(0, 4)) + 3}-12-31`;
     const cal = await supabase.rpc('ph_calendar', { p_from: from, p_to: to });
-    setHolidays(cal.error ? [] : ((cal.data as { holidays: { day: string }[] }).holidays ?? []).map(h => h.day));
+    const hol = cal.error ? [] : ((cal.data as { holidays: { day: string; name?: string }[] }).holidays ?? []);
+    setHolidays(hol.map(h => h.day));
+    setHolidayNames(Object.fromEntries(hol.map(h => [h.day, h.name ?? 'hari libur'])));
     // Without v15 there is no team list: the "Tim" lanes then only show who logged hours, and no PIC can be planned.
     const tm = await supabase.rpc('ph_team');
     setTeam(tm.error ? null : (tm.data as TeamMember[]));
@@ -76,7 +79,7 @@ function Rencana({ access, name }: { access: PhAccess; name: string }) {
             {cov.notLinked > 0 && <> ({cov.notLinked} belum ditautkan ke proyek Weave di halaman Upload)</>}.
             {access.can_plan ? ' Sebagai planner Anda bisa menggeser bar, menarik link dan mengatur constraint; tipe berikutnya ikut bergeser, lalu Simpan.' : ''}
           </p>
-          <RencanaGantt data={data} plans={plans} canPlan={!!access.can_plan} holidays={holidays} team={team} onSaved={load} />
+          <RencanaGantt data={data} plans={plans} canPlan={!!access.can_plan} holidays={holidays} holidayNames={holidayNames} team={team} onSaved={load} />
         </>
       )}
     </div>

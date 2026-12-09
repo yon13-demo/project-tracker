@@ -268,10 +268,18 @@ function ProjectBlock({ r, file, parts, projects, plan, mapping, team, nameOf, c
                     {canPlan && editing !== t.slot && <button className="ph-sync-edit" onClick={() => setEditing(t.slot)}>{t.tasks.length ? 'ubah' : 'pilih task'}</button>}
                     {canPlan && editing === t.slot && <select className="ph-sync-pick" aria-label={`Task MS Project untuk ${WEAVE_TYPES[t.slot - 1]}`} value="" autoFocus
                       onBlur={() => setEditing(null)}
-                      onChange={e => { const v = e.target.value; setEditing(null); setRow({ picks: { ...r.picks, [t.slot]: v === 'none' ? [] : [Number(v)] } }); }}>
+                      onChange={e => { const v = e.target.value; setEditing(null);
+                        // "add": one type can be several tasks (Montreal's two skids in one Weave project, 9 Dec)
+                        const add = v.startsWith('+'), uid = Number(v.replace('+', ''));
+                        setRow({ picks: { ...r.picks, [t.slot]: v === 'none' ? [] : add ? [...new Set([...(r.picks[t.slot]?.length ? r.picks[t.slot] : t.tasks), uid])] : [uid] } }); }}>
                       <option value="">{t.tasks.length ? 'Ganti task…' : 'Pilih task…'}</option>
                       {(r.picks[t.slot]?.length ?? 0) > 0 && <option value="none">Pakai aturan nama lagi</option>}
+                      {t.tasks.length > 0 && <optgroup label="Tambah task ke tipe ini">
+                        {under.filter(x => !t.tasks.includes(x.uid)).map(x => <option key={`+${x.uid}`} value={`+${x.uid}`}>+ {'  '.repeat(Math.max(0, x.outline - 2))}{x.name}{x.summary ? ' (ringkasan)' : ''}</option>)}
+                      </optgroup>}
+                      <optgroup label="Ganti dengan">
                       {under.map(x => <option key={x.uid} value={x.uid}>{'  '.repeat(Math.max(0, x.outline - 2))}{x.name}{x.summary ? ' (ringkasan)' : ''}</option>)}
+                      </optgroup>
                     </select>}
                   </td>
                   <td>{w && (w.start || w.hours) ? <>{range(w.start, w.finish)}<div className="ph-muted">{fmtNum(w.hours)} j{w.people.length ? ` · ${w.people.map(p => p.name).join(', ')}` : ''}{w.deadline ? ` · tenggat ${fmtDate(w.deadline)}` : ''}</div></>

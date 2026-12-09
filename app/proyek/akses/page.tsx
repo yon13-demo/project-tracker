@@ -1,6 +1,7 @@
 'use client';
 
-// Who may upload the workbook, open the Explorer and edit the plan (planner), by attendance badge (Weave admins only).
+// Who may upload the workbook, open the Explorer and edit the plan (planner), by attendance badge (Weave admins only);
+// and the other names people go by (v24: "Ijen" = Ijlaluddin), used when Weave reads an MS Project file.
 import { useCallback, useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -80,7 +81,64 @@ function Akses({ access, name }: { access: PhAccess; name: string }) {
           </table></div>
         )}
       </section>
+      <Aliases say={say} />
       {toast}
     </div>
+  );
+}
+
+type Alias = { alias: string; profile_id: string; full_name: string };
+type Member = { id: string; name: string; full_name: string };
+// The other names people go by in MS Project files and in the office (owner 9 Dec 2026). Without v24: a note, nothing else.
+function Aliases({ say }: { say: (m: string) => void }) {
+  const [list, setList] = useState<Alias[] | null>(null);
+  const [team, setTeam] = useState<Member[]>([]);
+  const [missing, setMissing] = useState(false);
+  const [form, setForm] = useState({ alias: '', profile: '' });
+  const load = useCallback(async () => {
+    const [a, t] = await Promise.all([supabase.rpc('ph_person_aliases'), supabase.rpc('ph_team')]);
+    if (a.error) { setMissing(/ph_person_aliases|schema cache|does not exist/i.test(a.error.message)); if (!/schema cache|does not exist/i.test(a.error.message)) say(a.error.message); setList([]); return; }
+    setList(a.data as Alias[]);
+    if (!t.error) setTeam(t.data as Member[]);
+  }, [say]);
+  useEffect(() => { load(); }, [load]);
+  async function add() {
+    const { data, error } = await supabase.rpc('ph_person_alias_set', { p_alias: form.alias, p_profile: form.profile });
+    if (error) return say(error.message);
+    setList(data as Alias[]); say(`"${form.alias.trim()}" disimpan`); setForm({ alias: '', profile: form.profile });
+  }
+  async function remove(alias: string) {
+    const { data, error } = await supabase.rpc('ph_person_alias_remove', { p_alias: alias });
+    if (error) return say(error.message);
+    setList(data as Alias[]); say(`"${alias}" dihapus`);
+  }
+  return (
+    <section className="ph-card" style={{ marginTop: 16 }}>
+      <div className="ph-card-title">Nama lain</div>
+      <p className="ph-muted" style={{ marginTop: 0 }}>Nama yang dipakai di file MS Project atau sehari-hari untuk orang Automation (mis. Ijen = Ijlaluddin). Weave memakainya saat membaca file MS Project. TV tetap memakai nama tim.</p>
+      {missing ? <p className="ph-note">Jalankan migrasi v24 (schema-v24-person-alias.sql) dulu.</p> : <>
+        <form onSubmit={e => { e.preventDefault(); add(); }} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+          <input className="ph-input" style={{ width: 160 }} placeholder="Nama lain" value={form.alias} onChange={e => setForm({ ...form, alias: e.target.value })} required aria-label="Nama lain" />
+          <span className="ph-muted">=</span>
+          <select className="ph-select" value={form.profile} onChange={e => setForm({ ...form, profile: e.target.value })} required aria-label="Orang">
+            <option value="">Pilih orang…</option>
+            {team.map(m => <option key={m.id} value={m.id}>{m.full_name} ({m.name})</option>)}
+          </select>
+          <button className="ph-btn ph-btn-primary">Simpan</button>
+        </form>
+        {!list ? <p className="ph-muted">Memuat…</p> : !list.length ? <p className="ph-muted">Belum ada nama lain.</p> : (
+          <div className="ph-table-wrap"><table className="ph-table">
+            <thead><tr><th>Nama lain</th><th>Orang</th><th /></tr></thead>
+            <tbody>{list.map(a => (
+              <tr key={a.alias}>
+                <td><strong style={{ textTransform: 'capitalize' }}>{a.alias}</strong></td>
+                <td>{a.full_name}</td>
+                <td><button className="ph-iconbtn" onClick={() => remove(a.alias)} aria-label={`Hapus nama lain ${a.alias}`}><Trash2 size={15} /></button></td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        )}
+      </>}
+    </section>
   );
 }

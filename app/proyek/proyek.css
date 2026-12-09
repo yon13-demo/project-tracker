@@ -281,6 +281,11 @@
 .ph-rg { position: relative; height: min(72vh, 760px); min-height: 460px; border-radius: var(--ph-r-tile); overflow: hidden; box-shadow: var(--ph-shadow); background: var(--ph-card); }
 .ph-rg .gantt_container { font-family: inherit; }
 .ph-rg .ph-g-off { background: color-mix(in srgb, var(--ph-grey) 12%, transparent); }
+/* A plan date on a holiday or weekend (kept as planned): an amber dot in the grid, an amber end on the bar. */
+.ph-off { color: var(--ph-amber); font-size: 10px; margin-left: 2px; vertical-align: 1px; cursor: help; }
+.ph-rg .gantt_task_line.ph-rg-off-s { box-shadow: inset 4px 0 0 var(--ph-amber); }
+.ph-rg .gantt_task_line.ph-rg-off-f { box-shadow: inset -4px 0 0 var(--ph-amber); }
+.ph-rg .gantt_task_line.ph-rg-off-s.ph-rg-off-f { box-shadow: inset 4px 0 0 var(--ph-amber), inset -4px 0 0 var(--ph-amber); }
 .ph-rg .ph-g-parent { font-weight: 700; }
 .ph-rg .gantt_task_line.ph-g-run { --dhx-gantt-task-background: var(--ph-blue); background: var(--ph-blue); border-color: var(--ph-blue); }
 .ph-rg .gantt_task_line.ph-g-next { --dhx-gantt-task-background: color-mix(in srgb, var(--ph-blue) 45%, var(--ph-card)); background: color-mix(in srgb, var(--ph-blue) 45%, var(--ph-card)); border-color: transparent; }

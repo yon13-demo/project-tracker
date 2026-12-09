@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deadlineStatus, FIT_LEVELS, fitLevel, hoursCells, progressDate, shownIds } from './rencanaView';
+import { deadlineStatus, FIT_LEVELS, fitLevel, hoursCells, offDayReason, progressDate, shownIds } from './rencanaView';
 
 const row = (o: Partial<{ id: string; parent: string | 0; type: 'project' | 'task'; text: string; project: string; pic: string; assigned: string[] }>) =>
   ({ id: 'x', parent: 0 as string | 0, type: 'task' as const, text: '', project: '', pic: '', assigned: [] as string[], ...o });
@@ -83,5 +83,19 @@ describe('deadlineStatus: aman / mepet / lewat (spec §13.4)', () => {
   });
   it('started without progress past its plan finish: late from today', () => {
     expect(deadlineStatus({ ...base, start: '2026-11-02', finish: '2026-12-04', deadline: '2026-12-04', progress: 0 })).toMatchObject({ status: 'lewat', days: 2 });
+  });
+});
+
+describe('offDayReason: a plan date on a day Weave does not work', () => {
+  const hol = new Set(['2026-05-27', '2026-05-28']);
+  const names = { '2026-05-27': 'Hari Raya Idul Adha' };
+  it('a holiday by its name (else "hari libur"), a weekend by its day, a working day as null', () => {
+    expect(offDayReason('2026-05-27', 5, hol, names)).toBe('Hari Raya Idul Adha');
+    expect(offDayReason('2026-05-28', 5, hol, names)).toBe('hari libur');
+    expect(offDayReason('2026-10-17', 5, hol)).toBe('Sabtu');
+    expect(offDayReason('2026-10-17', 6, hol)).toBeNull();      // Saturday is a working day with 6 days a week
+    expect(offDayReason('2026-10-18', 6, hol)).toBe('Minggu');
+    expect(offDayReason('2026-05-29', 5, hol, names)).toBeNull();
+    expect(offDayReason(null, 5, hol)).toBeNull();
   });
 });

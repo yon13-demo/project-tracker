@@ -13,7 +13,7 @@ import { AlertTriangle, Flag, Maximize2, Redo2, RotateCcw, Save, Scissors, Searc
 import { supabase } from '@/lib/supabase';
 import { fmtDate, type PhData } from '@/lib/projectHours/explorer';
 import { buildGantt, isoDay, laneOf, lastDay, planDiff, workdaysBetween, type GanttLink, type GanttRow, type PlanGet, type TeamMember } from '@/lib/projectHours/rencana';
-import { deadlineStatus, fitLevel, progressDate, shownIds } from '@/lib/projectHours/rencanaView';
+import { deadlineStatus, fitLevel, offDayReason, progressDate, shownIds } from '@/lib/projectHours/rencanaView';
 import { bottlenecks, capacity, cellLoad, effortDays, isWorkday, peak, personLoads, type LoadItem, type Loads } from '@/lib/projectHours/rencanaLoad';
 import { buildLayout } from './rencana/layout';
 import LoadBar from './rencana/LoadBar';
@@ -94,9 +94,9 @@ function merge<T extends { id: string | number }>(list: T[], changes: { action: 
   return out;
 }
 
-type Props = { data: PhData; plans: Record<string, PlanGet | undefined>; canPlan: boolean; holidays: string[]; team: TeamMember[] | null; onSaved: () => Promise<void> };
+type Props = { data: PhData; plans: Record<string, PlanGet | undefined>; canPlan: boolean; holidays: string[]; holidayNames?: Record<string, string>; team: TeamMember[] | null; onSaved: () => Promise<void> };
 
-export default function RencanaGantt({ data, plans, canPlan, holidays, team, onSaved }: Props) {
+export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNames, team, onSaved }: Props) {
   const ref = useRef<ReactGanttRef>(null);
   const dark = useDocTheme();
   const [group, setGroup] = useState<Group>('proyek');
@@ -235,6 +235,16 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
   const focusItems = useMemo(() => new Set(bnFocus != null ? bnecks[bnFocus]?.items ?? [] : []), [bnFocus, bnecks]);
   const labelOf = (id: string) => { const t = tasks.find(x => String(x.id) === id); return t ? `${t.project} · ${t.text.replace(/^\d+\.\s*/, '')}` : id; };
   const loadRef = useRef({ loads, hpd, wpw, holidays: holidaySet, today, zoom: '' });
+  // A start or finish on a day Weave does not work (a holiday, a weekend): the date stays as planned (MS Project counts
+  // every day; people sometimes start anyway) and the grid, the bar and the tooltip say so (owner 9 Dec 2026).
+  const offRef = useRef({ wpw, holidays: holidaySet, names: holidayNames ?? {} });
+  Object.assign(offRef.current, { wpw, holidays: holidaySet, names: holidayNames ?? {} });
+  const offOf = (t: Row) => {
+    if (t.unscheduled || t.$group_id || t.type === 'project') return { s: null, f: null };
+    const O = offRef.current;
+    return { s: offDayReason(isoDay(t.start_date), O.wpw, O.holidays, O.names), f: offDayReason(lastDay(t.end_date), O.wpw, O.holidays, O.names) };
+  };
+  const offMark = (why: string | null, what: string) => (why ? ` <span class="ph-off" title="${what} di hari tidak kerja: ${esc(why)}" aria-label="${what} di hari tidak kerja: ${esc(why)}">●</span>` : '');
 
   // ── Health (#13): signals per work type, the deadline status, an overloaded PIC; "Perlu aksi" keeps only those rows.
   const signalsByTask = useMemo(() => {
@@ -326,8 +336,8 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
       // Planned people in full colour; without a plan, the last person who logged hours (Weave), muted.
       return t.assigned?.length ? esc(picText(t)) : t.pic ? `<span class="ph-muted" title="Terakhir mencatat jam di Weave; belum ditugaskan di plan">${esc(t.pic)}</span>` : '';
     } },
-    { name: 'start_date', label: 'Mulai', align: 'center', width: 74, template: (t: Row) => (t.unscheduled || t.$group_id ? '' : fmtDate(isoDay(t.start_date))) },
-    { name: 'finish', label: 'Selesai', align: 'center', width: 74, template: (t: Row) => (t.unscheduled || t.$group_id ? '' : fmtDate(lastDay(t.end_date))) },
+    { name: 'start_date', label: 'Mulai', align: 'center', width: 90, template: (t: Row) => (t.unscheduled || t.$group_id ? '' : fmtDate(isoDay(t.start_date)) + offMark(offOf(t).s, 'Mulai')) },
+    { name: 'finish', label: 'Selesai', align: 'center', width: 90, template: (t: Row) => (t.unscheduled || t.$group_id ? '' : fmtDate(lastDay(t.end_date)) + offMark(offOf(t).f, 'Selesai')) },
     { name: 'hours', label: 'Jam', align: 'right', width: 88, template: (t: GanttRow) => t.hours ?? '' },
     ...(group === 'status' || actionOnly ? [{ name: 'health', label: 'Status', width: 178, template: (t: Row) => {
       const h = healthRef.current.get(String(t.id));
@@ -365,10 +375,12 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
     start_date: range.start,
     end_date: range.end,
     work_time: true,
-    correct_work_time: true,   // a bar dropped on a weekend or holiday snaps to the next working day
+    // Dates stay where the plan puts them, also on a weekend or holiday (MS Project's files count every day, and people
+    // sometimes start anyway): no snapping on load or on a drop; the grid and the bar mark such a day instead.
+    correct_work_time: false,
     duration_unit: 'day',
     columns,
-    grid_width: 590 + (critical ? 50 : 0) + (group === 'status' || actionOnly ? 178 : 0),
+    grid_width: 622 + (critical ? 50 : 0) + (group === 'status' || actionOnly ? 178 : 0),
     row_height: 38,
     bar_height: 20,
     open_tree_initially: true,
@@ -409,7 +421,8 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
     task_class: (_s: Date, _e: Date, t: Row) => `ph-g-${t.$group_id ? 'project' : t.kind ?? 'none'}${t.source === 'mpp' && t.type !== 'project' ? ' ph-g-mpp' : ''}`
       + (colorBy === 'pic' && t.type === 'task' && !t.$group_id ? ` ph-pc ph-pc-${t.assigned?.length ? pcIndex.get(t.assigned[0]) ?? 'x' : 'x'}` : '')
       + (lockOn && t.deadline && t.task_id ? ' ph-rg-locked' : '')
-      + (focusItems.has(String(t.id)) ? ' ph-rg-focus' : ''),
+      + (focusItems.has(String(t.id)) ? ' ph-rg-focus' : '')
+      + (offOf(t).s ? ' ph-rg-off-s' : '') + (offOf(t).f ? ' ph-rg-off-f' : ''),
     grid_row_class: (_s: Date, _e: Date, t: Row) => (t.type === 'project' || t.$group_id ? 'ph-g-parent' : ''),
     timeline_cell_class: (_t: GanttRow, date: Date) => (isWorkTime({ date }) ? '' : 'ph-g-off'),
     // On the bar: who (in the Tim lanes the lane says who, so the project instead).
@@ -424,6 +437,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, team, onS
         ? `<br>Constraint: ${CONSTRAINT_LABEL[t.constraint_type] ?? t.constraint_type} ${fmtDate(isoDay(t.constraint_date))}` : '')
       + ((t as Row).deadline && t.end_date instanceof Date
         ? `<br>Tenggat (finish baseline): ${fmtDate(lastDay((t as Row).deadline))}${+t.end_date > +(t as Row).deadline! ? ` · <b>lewat ${workdaysBetween(lastDay((t as Row).deadline)!, lastDay(t.end_date)!, wpw, holidaySet)} hari kerja</b>` : ''}` : '')
+      + (() => { const o = offOf(t as Row); return [o.s && `Mulai di hari tidak kerja: ${esc(o.s)}`, o.f && `Selesai di hari tidak kerja: ${esc(o.f)}`].filter(Boolean).map(x => `<br><span class="ph-off">●</span> ${x}`).join(''); })()
       + `<br><span style="opacity:.7">${t.source === 'plan' ? 'Plan Weave' : 'Tanggal MS Project (upload terakhir)'}</span>`,
     // The load panel: bar = planned hours per working day in the cell (average), line = hours/day; red where a day in
     // the cell is over it. Read from loadRef, so a move or a new PIC shows on the next render.
