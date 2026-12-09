@@ -30,6 +30,10 @@ select tests.eq('explorer: the demo after the workbook projects, as many as Alph
   (select format('%s %s', count(*) filter (where e ->> 'name' = 'DEMO Alpha' and (e ->> 'demo')::boolean and e ->> 'code' = 'DEMO-T' and (e ->> 'actual')::numeric = 0 and (e ->> 'slot')::int > 900),
                           count(*) filter (where e ->> 'name' = 'Alpha')) from ex, jsonb_array_elements(j -> 'projects') e),
   (select format('%s %s', count(*) filter (where e ->> 'name' = 'Alpha'), count(*) filter (where e ->> 'name' = 'Alpha')) from ex, jsonb_array_elements(j -> 'projects') e));
+select tests.eq('explorer: the demo types say "not started" in words, as real rows do (v29; Laporan reads them as text)',
+  (select string_agg(distinct format('%s|%s|%s|%s', t ->> 'status_start', t ->> 'status_finish', t ->> 'quota_alert', t ->> 'prog_vs_hours'), ',')
+   from ex, jsonb_array_elements(j -> 'projects') e, jsonb_array_elements(e -> 'types') t where e ->> 'name' = 'DEMO Alpha'),
+  'Belum jatuh tempo|Belum jatuh tempo|Aman|Belum mulai');
 select tests.throws('viewer: cannot reset the demo', $$select public.ph_demo_reset((select id from dd))$$, '42501');
 select tests.logout();
 

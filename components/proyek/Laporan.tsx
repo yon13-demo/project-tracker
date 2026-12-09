@@ -33,7 +33,7 @@ export function LaporanTab({ data }: { data: PhData }) {
   const total = hours.reduce((a, b) => a + b, 0);
   const allocated = data.projects.reduce((s, p) => s + p.allocated, 0);
   const actual = data.projects.reduce((s, p) => s + p.actual, 0);
-  const late = types.filter(t => t.status_start.startsWith('Terlambat') || t.status_finish.startsWith('Terlambat'));
+  const late = types.filter(t => (t.status_start ?? '').startsWith('Terlambat') || (t.status_finish ?? '').startsWith('Terlambat'));
 
   const kpis: [string, string, string][] = view === 'jam' ? [
     ['Jam tercatat', fmtH(total), `${n} minggu terakhir`],
@@ -47,8 +47,8 @@ export function LaporanTab({ data }: { data: PhData }) {
     ['Tipe tidak sebanding', String(types.filter(t => t.prog_vs_hours === 'Tidak sebanding').length), 'jam jauh di depan progress'],
   ] : view === 'jadwal' ? [
     ['Jadwal terlambat', String(late.length), 'tipe pekerjaan'],
-    ['Start terlambat', String(types.filter(t => t.status_start.startsWith('Terlambat')).length), 'mulai setelah Plan Start'],
-    ['Finish terlambat', String(types.filter(t => t.status_finish.startsWith('Terlambat')).length), 'belum/selesai setelah Plan Finish'],
+    ['Start terlambat', String(types.filter(t => (t.status_start ?? '').startsWith('Terlambat')).length), 'mulai setelah Plan Start'],
+    ['Finish terlambat', String(types.filter(t => (t.status_finish ?? '').startsWith('Terlambat')).length), 'belum/selesai setelah Plan Finish'],
     ['Tepat waktu', String(types.filter(t => t.status_finish === 'Tepat waktu').length), 'selesai sebelum Plan Finish'],
   ] : [
     ['Entri bentrok', String(bentrokRows.length), `${n} minggu terakhir`],
@@ -109,13 +109,13 @@ export function LaporanTab({ data }: { data: PhData }) {
           <div className="ph-card-title">Jadwal per tipe pekerjaan <span className="ph-muted" style={{ fontWeight: 500 }}>{late.length} terlambat</span></div>
           <div className="ph-table-wrap"><table className="ph-table">
             <thead><tr><th>Proyek</th><th>Tipe</th><th>Plan</th><th>Aktual</th><th>Start</th><th>Finish</th></tr></thead>
-            <tbody>{types.filter(t => t.plan_start).sort((a, b) => Number(b.status_finish.startsWith('Terlambat')) - Number(a.status_finish.startsWith('Terlambat'))).map(t => (
+            <tbody>{types.filter(t => t.plan_start).sort((a, b) => Number((b.status_finish ?? '').startsWith('Terlambat')) - Number((a.status_finish ?? '').startsWith('Terlambat'))).map(t => (
               <tr key={`${t.project}-${t.slot}`}>
                 <td>{t.project}</td><td>{t.name}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>{fmtDate(t.plan_start)} – {fmtDate(t.plan_finish)}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>{t.actual_start ? `${fmtDate(t.actual_start)} – ${t.actual_finish ? fmtDate(t.actual_finish) : '…'}` : '–'}</td>
-                <td className={t.status_start.startsWith('Terlambat') ? 'bad' : ''}>{t.status_start}</td>
-                <td className={t.status_finish.startsWith('Terlambat') ? 'bad' : ''}>{t.status_finish}</td>
+                <td className={(t.status_start ?? '').startsWith('Terlambat') ? 'bad' : ''}>{t.status_start}</td>
+                <td className={(t.status_finish ?? '').startsWith('Terlambat') ? 'bad' : ''}>{t.status_finish}</td>
               </tr>
             ))}</tbody>
           </table></div>
