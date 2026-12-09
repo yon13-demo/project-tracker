@@ -57,6 +57,8 @@ run supabase/schema-v27-pic-shares-fix.sql
 run supabase/schema-v27-pic-shares-fix.sql   # must be safe to run again
 run supabase/schema-v28-mpp-weekly-status.sql
 run supabase/schema-v28-mpp-weekly-status.sql   # must be safe to run again
+run supabase/schema-v29-demo-row-fix.sql
+run supabase/schema-v29-demo-row-fix.sql   # must be safe to run again
 run supabase/tests/helpers.sql
 run supabase/tests/ph-security.sql
 run supabase/tests/ph-rules.sql
