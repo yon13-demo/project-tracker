@@ -84,7 +84,8 @@ export function buildGantt(data: PhData, plans: Record<string, PlanGet | undefin
         row.task_id = pt.task_id;
         row.assigned = (plan!.people ?? []).filter(x => x.task_id === pt.task_id).map(x => x.profile_id).sort();
         const sh = (plan!.people ?? []).filter(x => x.task_id === pt.task_id && x.share != null);
-        if (sh.length) row.shares = Object.fromEntries(sh.map(x => [x.profile_id, Number(x.share)]));
+        // always set (empty = equal): the chart keeps a field a new row leaves out, so a split undone would linger there
+        row.shares = Object.fromEntries(sh.map(x => [x.profile_id, Number(x.share)]));
         row.project_id = p.project_id!;
         if ((pt.segments?.length ?? 0) >= 2) row.segments = pt.segments!.map(x => ({ start: String(x.start).slice(0, 10), finish: String(x.finish).slice(0, 10) }));
         const ct = pt.constraint_type ?? 'asap';
