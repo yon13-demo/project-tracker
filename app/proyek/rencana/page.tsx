@@ -55,7 +55,7 @@ function Rencana({ access, name }: { access: PhAccess; name: string }) {
 
   const cov = data ? planCoverage(data.projects, plans) : null;
   return (
-    <div className="ph-wrap">
+    <div className="ph-wrap ph-wrap-full">
       <Nav tab="rencana" name={name} access={access} />
       <header className="ph-head">
         <div>
