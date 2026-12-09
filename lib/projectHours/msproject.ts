@@ -71,7 +71,9 @@ export type MsTask = {
 export type MsFile = { title: string; savedAt: string | null; revision: string | null; fileName: string; tasks: MsTask[];
   hoursPerDay: number; startTime: string; finishTime: string; resources: { uid: number; name: string }[];
   // the project calendar: working weekdays (0 = Sunday … 6 = Saturday) and its exception days (non-working / working)
-  calendar: { week: boolean[]; off: Set<string>; on: Set<string> } | null };
+  calendar: { week: boolean[]; off: Set<string>; on: Set<string> } | null;
+  // the date the progress in the file is "as of": MS Project's Status date, else its Current date (v28: the weekly status)
+  statusDate: string | null };
 
 const TEXT1 = '188743731';                      // MS Project's field id of Text1 ("Weave Tipe", rule 4)
 const LINK: Record<string, LinkType> = { 0: 'FF', 1: 'FS', 2: 'SF', 3: 'SS' };
@@ -123,7 +125,8 @@ export function readMsProject(xml: string, fileName: string): MsFile {
   const calendar = readCalendar(p);
   return { title: txt(p, 'Title') || txt(p, 'Name'), savedAt: txt(p, 'LastSaved') || null, revision: revisionOf(fileName), fileName, tasks,
     hoursPerDay: mpd / 60, startTime: txt(p, 'DefaultStartTime') || '08:00:00', finishTime: txt(p, 'DefaultFinishTime') || '17:00:00',
-    resources: kids(kid(p, 'Resources'), 'Resource').map(r => ({ uid: +txt(r, 'UID'), name: txt(r, 'Name').trim() })).filter(r => r.name), calendar };
+    resources: kids(kid(p, 'Resources'), 'Resource').map(r => ({ uid: +txt(r, 'UID'), name: txt(r, 'Name').trim() })).filter(r => r.name), calendar,
+    statusDate: day(txt(p, 'StatusDate')) ?? day(txt(p, 'CurrentDate')) };
 }
 
 // The project's calendar (Project → CalendarUID): which weekdays work (DayType 1 = Sunday … 7 = Saturday) and the
@@ -189,6 +192,9 @@ export type MsTypeRow = {
   people: string[]; names: string[]; unknown: string[]; tasks: number[]; detail: number[]; fileNames: string[];
   how: 'text1' | 'name' | 'template' | 'pick' | null;   // how the tasks were found (template = a guess from the template's names)
   shared: number[];                                       // other types that use the same task (PLC + HMI in "Automation Programming")
+  // the weekly meeting's progress (v28): % complete weighted by hours (0–100; by task when none has hours), the first
+  // actual start, and the actual finish once every task has one
+  percent: number | null; actualStart: string | null; actualFinish: string | null;
 };
 export type MsMapping = {
   root: number; types: MsTypeRow[]; links: { from: number; to: number; type: LinkType; lag: number }[];
@@ -286,6 +292,7 @@ export function mapTypes(f: MsFile, root: number, team: Person[], picks: Record<
       unknown: found.filter(x => !x.p).map(x => x.n), tasks: own.map(t => t.uid), detail: detail.map(t => t.uid), fileNames: own.map(t => t.name),
       how: own.length ? how.get(slot) ?? 'name' : null,
       shared: [...new Set(own.flatMap(t => slotOf.get(t.uid)!.filter(x => x !== slot)))],
+      ...progressOf(own),
     };
   });
   const links: MsMapping['links'] = [];
@@ -312,6 +319,17 @@ export function mapTypes(f: MsFile, root: number, team: Person[], picks: Record<
     missing: rows.filter(r => !r.tasks.length).map(r => r.slot),
     unknown: [...new Set(rows.flatMap(r => r.unknown))],
   };
+}
+
+// The progress of a type's tasks: % complete weighted by their hours (by task when none has hours), the first actual
+// start, the actual finish when all are finished.
+export function progressOf(ts: Pick<MsTask, 'percent' | 'work' | 'actualStart' | 'actualFinish'>[]) {
+  if (!ts.length) return { percent: null, actualStart: null, actualFinish: null };
+  const w = ts.reduce((s, t) => s + (t.work || 0), 0);
+  const pct = w > 0 ? ts.reduce((s, t) => s + t.percent * (t.work || 0), 0) / w : ts.reduce((s, t) => s + t.percent, 0) / ts.length;
+  const starts = ts.map(t => t.actualStart).filter((x): x is string => Boolean(x)).sort();
+  const fins = ts.map(t => t.actualFinish).filter((x): x is string => Boolean(x)).sort();
+  return { percent: Math.round(pct * 10) / 10, actualStart: starts[0] ?? null, actualFinish: fins.length === ts.length ? fins[fins.length - 1] : null };
 }
 
 // ─── The file against the project's plan ───────────────────────────────────────────

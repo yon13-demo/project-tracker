@@ -53,6 +53,10 @@ run supabase/schema-v25-demo-project.sql
 run supabase/schema-v25-demo-project.sql   # must be safe to run again
 run supabase/schema-v26-pic-shares.sql
 run supabase/schema-v26-pic-shares.sql   # must be safe to run again
+run supabase/schema-v27-pic-shares-fix.sql
+run supabase/schema-v27-pic-shares-fix.sql   # must be safe to run again
+run supabase/schema-v28-mpp-weekly-status.sql
+run supabase/schema-v28-mpp-weekly-status.sql   # must be safe to run again
 run supabase/tests/helpers.sql
 run supabase/tests/ph-security.sql
 run supabase/tests/ph-rules.sql
@@ -70,6 +74,8 @@ run supabase/tests/ph-v23-mpp-maps.sql
 run supabase/tests/ph-v24-person-alias.sql
 run supabase/tests/ph-v25-demo-project.sql
 run supabase/tests/ph-v26-pic-shares.sql
+run supabase/tests/ph-v27-pic-shares-fix.sql
+run supabase/tests/ph-v28-mpp-weekly-status.sql
 
 WORKBOOK=$(ls ms-projects/Project_Hour_Tracker_Dashboard_Automation_v23.xlsx ../dashBoc/Project_Hour_Tracker_Dashboard_Automation_v23.xlsx 2>/dev/null | head -1 || true)
 if [ -n "$WORKBOOK" ] && [ -f ms-projects/ph-v23-expected.json ]; then

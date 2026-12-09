@@ -3,7 +3,7 @@
 // the change sets ph_plan_apply saves. Pure, so it is tested without a browser.
 // A project with a Weave plan shows the plan's dates, constraints and links and can be edited by planners; one without
 // (not linked yet, or no plan seeded) shows the MS Project dates of the last upload, read-only.
-import { addDays, type PhData, type PhProject, type PhTypeRow } from './explorer';
+import { addDays, mppOf, type PhData, type PhProject, type PhTypeRow } from './explorer';
 
 export type ConstraintType = 'asap' | 'alap' | 'snet' | 'snlt' | 'fnet' | 'fnlt' | 'mso' | 'mfo';
 export type PlanTask = {
@@ -35,6 +35,7 @@ export type GanttRow = {
   alloc?: number; actual?: number;   // hours, for the lane totals
   assigned?: string[];               // profile ids of the people planned on it (ph_plan_people), sorted
   shares?: Record<string, number>;   // v26: a PIC's part of the hours (0–1) where set; the others share the rest equally
+  mpp?: { pct: number; date: string; prev: number | null } | null;   // v28: the weekly meeting's % (MS Project)
   anchor?: string;   // a plan row with no predecessor keeps its start: held by an SNET on that date that is not saved
 };
 export type GanttLink = { id: string; source: string; target: string; type: '0' | '1' | '2' | '3'; lag: number };
@@ -79,7 +80,7 @@ export function buildGantt(data: PhData, plans: Record<string, PlanGet | undefin
         ...(dated ? { start_date: start!, end_date: addDays(finish!, 1) } : { unscheduled: true }),   // the Gantt's end is exclusive
         progress: Math.max(0, Math.min(1, t.progress || 0)), readonly: !hasPlan || !pt,
         kind: rowKind(t, start, finish, ref), pic: t.pic_last ?? '', health: p.health, project: p.name, slot: t.slot,
-        hours: fmtHours(t), finish, source: hasPlan ? 'plan' : dated ? 'mpp' : null, alloc: t.allocated, actual: t.actual };
+        hours: fmtHours(t), finish, source: hasPlan ? 'plan' : dated ? 'mpp' : null, alloc: t.allocated, actual: t.actual, mpp: mppOf(t) };
       if (hasPlan && pt) {
         row.task_id = pt.task_id;
         row.assigned = (plan!.people ?? []).filter(x => x.task_id === pt.task_id).map(x => x.profile_id).sort();

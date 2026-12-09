@@ -726,3 +726,8 @@
 .ph-te .ph-te-split-row .in input { width: 64px; text-align: right; margin: 0; }
 .ph-te-split-row .h { color: var(--ph-muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
 .ph-te-split-err { margin: 2px 0 0; color: var(--ph-red); font-size: 12px; }
+
+/* v28: the weekly meeting's % from MS Project, next to Log Harian's */
+.ph-mpp-pct { margin-top: 4px; font-size: 12px; }
+.ph-mpp-pct b { font-size: 14px; }
+.ph-mpp-table td.ph-mpp-gap { color: var(--ph-amber); font-weight: 600; }

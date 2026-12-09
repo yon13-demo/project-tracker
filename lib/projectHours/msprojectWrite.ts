@@ -169,12 +169,13 @@ export function writeMsProject(xml: string, f: MsFile, projects: WriteProject[],
         }
         if (o.deadline && target.deadline && last.includes(t)) tp.deadline = target.deadline;
         if (o.progress) tp.percent = Math.round(Math.max(0, Math.min(1, target.progress)) * 100);
-        if (o.people && target.people.length && wd(t) > 0 && !started && !done) {
+        if (o.people && target.people.length && target.hours > 0 && wd(t) > 0 && !started && !done) {
           tp.people = target.people;
           tp.hours = totalDays > 0 ? target.hours * Math.max(0, wd(t)) / totalDays : 0;
         }
         plans.set(t.uid, tp);
       }
+      if (o.people && target.people.length && !(target.hours > 0)) notes.push(`${p.label} · tipe ${gs.join('+')}: PIC ${target.people.map(x => x.name).join(', ')} tanpa jam di Weave; assignment di MS Project tidak diubah, PIC-nya ada di kolom Weave PIC.`);
       if (o.people && !target.people.length && target.hours > 0) notes.push(`${p.label} · tipe ${gs.join('+')}: belum ada PIC di Weave, jamnya (${Math.round(target.hours)} j) tidak ditulis.`);
       if (o.tag || o.columns !== false) for (const u of tops) {
         const tp: TaskPlan = plans.get(u) ?? { uid: u, slots: [] };
@@ -229,8 +230,35 @@ export function writeMsProject(xml: string, f: MsFile, projects: WriteProject[],
   out += xml.slice(pos);
 
   // ── apply: people (resources + assignments)
+  const asgSec0 = blocks(out, 'Assignments')[0];
+  const firstNewAsg = 1 + Math.max(0, ...(asgSec0 ? blocks(out, 'Assignment', asgSec0.start, asgSec0.end).map(b => Number(field(b.text, 'UID')) || 0) : [0]));
   const withPeople = [...plans.values()].filter(tp => tp.people?.length);
   if (withPeople.length) out = writePeople(out, f, withPeople, o, hpd, st, ft, byUid, wd, changes, label);
+  // A moved task keeps its people's assignments: their dates and Work follow the new length, or MS Project computes the
+  // old length back from the Work (master schedule, 9 Dec: 7 days written, 126 back).
+  out = retimeAssignments(out, plans, hpd, st, ft, firstNewAsg);
+  // MS Project keeps a task after its predecessors (links win over a typed date in the PM's files): say where it will.
+  for (const tp of plans.values()) {
+    if (!tp.start) continue;
+    const t = byUid.get(tp.uid)!;
+    // a manually scheduled summary above it starts later: MS Project does not start the task before it (Egypt, 9 Dec)
+    let up = t.parent != null ? byUid.get(t.parent) : undefined;
+    for (; up; up = up.parent != null ? byUid.get(up.parent) : undefined) {
+      if (up.manual && up.summary && up.start && up.start > tp.start) {
+        notes.push(`${label.get(tp.uid) ?? ''} · ${t.name}: di MS Project ada di bawah "${up.name}" yang dijadwalkan manual mulai ${up.start}, jadi tidak mulai sebelum itu. Ubah mulai ringkasan itu di MS Project bila tanggal Weave yang dipakai.`);
+        break;
+      }
+    }
+    for (const pr of t.preds) {
+      if (pr.type !== 'FS') continue;
+      const pt = byUid.get(pr.uid), pp = plans.get(pr.uid);
+      const pf = pp?.finish ?? pt?.finish ?? null;
+      if (pt && pf && addDays(pf, 1 + pr.lagDays) > tp.start) {
+        notes.push(`${label.get(tp.uid) ?? ''} · ${t.name}: di MS Project mulai setelah "${pt.name}" (selesai ${pf}), jadi bisa tergeser dari ${tp.start}. Ubah link-nya di MS Project bila tanggal Weave yang dipakai.`);
+        break;
+      }
+    }
+  }
   if (o.tag || o.columns !== false) out = defineColumns(out);
   return { xml: out, changes, notes };
 }
@@ -275,15 +303,19 @@ function writePeople(xml: string, f: MsFile, plans: TaskPlan[], o: WriteOptions,
     const s = `${tp.start ?? t.start}T${st}`, e = `${tp.finish ?? t.finish}T${ft}`;
     const each = (tp.hours ?? 0) / tp.people!.length;
     for (const p of tp.people!) {
+      // No hours in Weave: no assignment, the PIC is in the "Weave PIC" column only. "Units 1 without Work" made MS
+      // Project invent Work = duration × 100 % (review J1-J2 MUST), and a 0-hour assignment made it shrink an
+      // effort-driven task to 0 days (checked in MS Project, 9 Dec): the owner's fallback.
+      if (!(each > 0) || !(days > 0)) continue;
       const r = resourceOf(p);
-      const units = each > 0 && days > 0 ? Math.round((each / (days * hpd)) * 1000) / 1000 : 1;
+      const units = Math.round((each / (days * hpd)) * 1000) / 1000;
       add.push(`<Assignment><UID>${++maxAsg}</UID><TaskUID>${tp.uid}</TaskUID><ResourceUID>${r}</ResourceUID><Finish>${e}</Finish><Start>${s}</Start>`
-        + `<Units>${units.toFixed(3)}</Units>${each > 0 ? `<Work>${hrs(each)}</Work>` : ''}</Assignment>`);
+        + `<Units>${units.toFixed(3)}</Units><Work>${hrs(each)}</Work></Assignment>`);
     }
     const after = tp.people!.map(p => p.name).sort().join(', ');
     const was = beforeNames.sort().join(', ');
     if (was !== after) changes.push({ project: label.get(tp.uid) ?? '', slots: tp.slots, uid: tp.uid, task: t.name, field: 'PIC', from: was, to: after });
-    if (each > 0) changes.push({ project: label.get(tp.uid) ?? '', slots: tp.slots, uid: tp.uid, task: t.name, field: 'jam', from: `${Math.round(t.work)} j`, to: `${Math.round(tp.hours ?? 0)} j` });
+    if (Math.round(t.work) !== Math.round(tp.hours ?? 0)) changes.push({ project: label.get(tp.uid) ?? '', slots: tp.slots, uid: tp.uid, task: t.name, field: 'jam', from: `${Math.round(t.work)} j`, to: `${Math.round(tp.hours ?? 0)} j` });
   }
   // remove, from the end so positions hold
   let out = xml;
@@ -293,6 +325,35 @@ function writePeople(xml: string, f: MsFile, plans: TaskPlan[], o: WriteOptions,
   if (newRes.length) {
     const ri = out.lastIndexOf('</Resources>');
     out = ri >= 0 ? out.slice(0, ri) + newRes.join('') + out.slice(ri) : out.replace('<Assignments>', `<Resources>${newRes.join('')}</Resources><Assignments>`);
+  }
+  return out;
+}
+
+// The assignments a moved task already had (not the ones Weave just added): new dates, and Work = Units × days × hours per
+// day, so MS Project keeps the length Weave gave the task. Assignments with work done are never touched.
+function retimeAssignments(xml: string, plans: Map<number, TaskPlan>, hpd: number, st: string, ft: string, firstNew: number): string {
+  const sec = blocks(xml, 'Assignments')[0];
+  if (!sec) return xml;
+  let out = xml;
+  for (const b of blocks(xml, 'Assignment', sec.start, sec.end).reverse()) {
+    if ((Number(field(b.text, 'UID')) || 0) >= firstNew) continue;
+    const tp = plans.get(Number(field(b.text, 'TaskUID')));
+    if (!tp?.start || !tp.finish || tp.days == null) continue;
+    if (field(b.text, 'ActualStart') || !/^PT0H0M0S$|^$/.test(field(b.text, 'ActualWork') ?? '')) continue;
+    const units = Number(field(b.text, 'Units') ?? '1');
+    let nb = b.text;
+    const set = (tag: string, v: string) => { nb = new RegExp(`<${tag}>[^<]*</${tag}>`).test(nb) ? nb.replace(new RegExp(`<${tag}>[^<]*</${tag}>`), `<${tag}>${v}</${tag}>`) : nb.replace('</Assignment>', `<${tag}>${v}</${tag}></Assignment>`); };
+    // the old day-by-day spread of the work would win over the new dates (MS Project follows it): it goes, MS Project
+    // spreads the new Work over the new dates itself
+    nb = nb.replace(/<TimephasedData>[\s\S]*?<\/TimephasedData>/g, '');
+    set('Start', `${tp.start}T${st}`);
+    set('Finish', tp.days > 0 ? `${tp.finish}T${ft}` : `${tp.start}T${st}`);
+    if (Number.isFinite(units) && units >= 0) {
+      const w = hrs(units * tp.days * hpd);
+      set('Work', w);
+      if (/<RemainingWork>/.test(nb)) set('RemainingWork', w);
+    }
+    out = out.slice(0, b.start) + nb + out.slice(b.end);
   }
   return out;
 }

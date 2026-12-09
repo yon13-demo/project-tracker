@@ -46,7 +46,7 @@ export function MppImport({ d, canPlan, reload }: { d: PpData; canPlan: boolean;
   const proposal = useMemo(() => {
     if (!latest || latest.outcome !== 'proposal' || !d.plan) return [];
     const rows: MsTypeRow[] = latest.types.map(t => ({ slot: t.slot, name: WEAVE_TYPES[t.slot - 1], start: t.start, finish: t.finish, hours: Number(t.hours) || 0,
-      people: t.people ?? [], names: [], unknown: [], tasks: t.tasks.map(x => x.uid), detail: [], fileNames: t.tasks.map(x => x.name), how: null, shared: [] }));
+      people: t.people ?? [], names: [], unknown: [], tasks: t.tasks.map(x => x.uid), detail: [], fileNames: t.tasks.map(x => x.name), how: null, shared: [], percent: null, actualStart: null, actualFinish: null }));
     return compareWithPlan(rows, plan, team.length ? team : []);
   }, [latest, d.plan, plan, team]);
 
