@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { compareWithPlan, findRoots, mapTypes, matchPerson, parseXml, readMsProject, revisionOf, type MsTypeRow } from './msproject';
+import { compareWithPlan, findRoots, mapTypes, matchPerson, parseXml, progressOf, readMsProject, revisionOf, type MsTypeRow } from './msproject';
 
 const task = (o: Record<string, string | number | undefined>, extra = '') => `<Task>${Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => `<${k}>${v}</${k}>`).join('')}${extra}</Task>`;
 const link = (uid: number, type = 1, lag = 0) => `<PredecessorLink><PredecessorUID>${uid}</PredecessorUID><Type>${type}</Type><LinkLag>${lag}</LinkLag></PredecessorLink>`;
@@ -176,5 +176,21 @@ ${tk({ UID: 5, Name: 'Load list', OutlineLevel: 2, Start: '2026-09-08T08:00:00',
 </Tasks></Project>`;
     const m = mapTypes(readMsProject(xml, 'x.xml'), 1, []);
     expect(m.links.map(l => `${l.from}->${l.to}`)).toEqual(['1->2']);
+  });
+});
+
+describe('progressOf and the status date: the weekly meeting in the file (v28)', () => {
+  it('% complete weighted by hours; by task when none has hours; first actual start; finish only when all finished', () => {
+    expect(progressOf([{ percent: 100, work: 30, actualStart: '2026-11-02', actualFinish: '2026-11-20' }, { percent: 40, work: 10, actualStart: '2026-11-10', actualFinish: null }]))
+      .toEqual({ percent: 85, actualStart: '2026-11-02', actualFinish: null });
+    expect(progressOf([{ percent: 100, work: 0, actualStart: '2026-11-02', actualFinish: '2026-11-05' }, { percent: 50, work: 0, actualStart: '2026-11-06', actualFinish: '2026-11-09' }]))
+      .toEqual({ percent: 75, actualStart: '2026-11-02', actualFinish: '2026-11-09' });
+    expect(progressOf([])).toEqual({ percent: null, actualStart: null, actualFinish: null });
+  });
+  it('the status date: MS Project\'s Status date, else its Current date', () => {
+    const x = (extra: string) => readMsProject(`<Project xmlns="http://schemas.microsoft.com/project">${extra}<Tasks></Tasks></Project>`, 'x.xml').statusDate;
+    expect(x('<CurrentDate>2026-12-09T08:00:00</CurrentDate>')).toBe('2026-12-09');
+    expect(x('<StatusDate>2026-12-05T17:00:00</StatusDate><CurrentDate>2026-12-09T08:00:00</CurrentDate>')).toBe('2026-12-05');
+    expect(x('')).toBeNull();
   });
 });

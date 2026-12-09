@@ -176,3 +176,17 @@ describe('periodRange / periodOf: the period presets of the filter bar', () => {
     expect(periodOf('', '', today)).toBe('');
   });
 });
+
+describe('mppOf / projectMpp: the weekly meeting next to Log Harian (v28)', () => {
+  it('only a dated status counts; a project weighs its types by allocated hours', async () => {
+    const { mppOf, projectMpp } = await import('./explorer');
+    expect(mppOf({ mpp_pct: 0.4, mpp_pct_date: null, mpp_pct_prev: null })).toBeNull();          // the workbook's old MPP %
+    expect(mppOf({ mpp_pct: 0.8, mpp_pct_date: '2026-12-09', mpp_pct_prev: 0.5 })).toEqual({ pct: 0.8, date: '2026-12-09', prev: 0.5 });
+    expect(projectMpp([
+      { mpp_pct: 1, mpp_pct_date: '2026-12-09', mpp_pct_prev: 0.8, allocated: 30 },
+      { mpp_pct: 0.5, mpp_pct_date: '2026-12-09', mpp_pct_prev: 0.5, allocated: 10 },
+      { mpp_pct: 0.2, mpp_pct_date: null, mpp_pct_prev: null, allocated: 100 },
+    ])).toEqual({ pct: 0.875, date: '2026-12-09', prev: 0.725 });
+    expect(projectMpp([{ mpp_pct: null, mpp_pct_date: null, mpp_pct_prev: null, allocated: 5 }])).toBeNull();
+  });
+});

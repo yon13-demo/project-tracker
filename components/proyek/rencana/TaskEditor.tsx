@@ -32,6 +32,7 @@ type Task = {
   id: string | number; text: string; project: string; slot?: number; task_id?: string; start_date?: Date; end_date?: Date; duration?: number;
   alloc?: number; actual?: number; assigned?: string[]; constraint_type?: string; constraint_date?: Date; deadline?: Date; kind?: string;
   unscheduled?: boolean; source?: string | null; anchor?: string; segments?: Seg[]; shares?: Record<string, number>;
+  progress?: number; mpp?: { pct: number; date: string; prev: number | null } | null;
 };
 type GanttLike = { calculateDuration: (o: { start_date: Date; end_date: Date; task?: unknown }) => number };
 type Props = {
@@ -96,7 +97,8 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
   const splitErr = people.length < 2 || !typed.length ? null
     : typed.some(id => !(Number(pct[id]) > 0 && Number(pct[id]) <= 100)) ? 'Bagian tiap PIC harus lebih dari 0% dan paling banyak 100%.'
     : typedSum > 100.05 ? `Bagian PIC berjumlah ${nf.format(typedSum)}%, lebih dari 100%.`
-    : typed.length === people.length && Math.abs(typedSum - 100) > 0.05 ? `Bagian PIC berjumlah ${nf.format(typedSum)}%, harus 100%.` : null;
+    : typed.length === people.length && Math.abs(typedSum - 100) > 0.05 ? `Bagian PIC berjumlah ${nf.format(typedSum)}%, harus 100%.`
+    : typed.length < people.length && typedSum >= 99.95 ? 'Sisakan bagian untuk PIC yang dikosongkan, atau isi semuanya sampai 100%.' : null;
   const perDayOf = (id: string) => (people.includes(id) && days ? (Number(alloc) || 0) * (people.length === 1 ? 1 : pctOf(id) / 100) / days : 0);
   const perPerson = people.length ? Math.max(...people.map(perDayOf)) : 0;
   const even = !typed.length || people.length < 2;
@@ -131,7 +133,8 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
     const cd = lock ? t.deadline : ['asap', 'alap'].includes(ctype) ? undefined : cdate ? local(cdate) : undefined;
     if (!lock && !['asap', 'alap'].includes(ctype) && !cdate) { setErr('Constraint ini perlu tanggal.'); return; }
     if (splitErr) { setErr(splitErr); return; }
-    const shares = people.length >= 2 && typed.length ? Object.fromEntries(typed.map(id => [id, Math.round((Number(pct[id]) || 0) * 10) / 1000])) : undefined;
+    // always an object (empty = equal), as the rows carry it: an undone split must not linger on the chart
+    const shares: Record<string, number> = people.length >= 2 && typed.length ? Object.fromEntries(typed.map(id => [id, Math.round((Number(pct[id]) || 0) * 10) / 1000])) : {};
     onSave?.({
       start_date: s, end_date: e, duration: gantt ? gantt.calculateDuration({ start_date: s, end_date: e, task: t }) : days,
       segments: plan.segs.length >= 2 ? plan.segs : undefined,
@@ -168,7 +171,8 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
           <label>Selesai<input type="date" value={fin} min={start} disabled={!edit} onChange={e => moveFinish(e.target.value)} /></label>
           <label>Jam alokasi<input type="number" min={0} step={1} value={alloc} disabled={!edit} onChange={e => setAlloc(e.target.value)} /></label>
           <div className="ph-te-fact"><span>Durasi</span><b>{days} hari kerja</b>
-            <small>{people.length ? `≈ ${nf.format(perPerson)} j/hari ${even ? 'per orang' : 'paling banyak per orang'}` : 'belum ada PIC'} · tercatat {nf.format(Number(t.actual ?? 0))} j</small></div>
+            <small>{people.length ? `≈ ${nf.format(perPerson)} j/hari ${even ? 'per orang' : 'paling banyak per orang'}` : 'belum ada PIC'} · tercatat {nf.format(Number(t.actual ?? 0))} j</small>
+            <small>Progress {Math.round((t.progress ?? 0) * 100)}% (Log Harian){t.mpp ? ` · rapat MS Project ${Math.round(t.mpp.pct * 100)}% per ${new Date(`${t.mpp.date}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}` : ''}</small></div>
         </div>
         {effortNote && <p className="ph-te-effort">Durasi ikut PIC: {effortNote}. Ketik tanggal selesai untuk menentukannya sendiri.</p>}
 

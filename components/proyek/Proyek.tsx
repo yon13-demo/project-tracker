@@ -4,10 +4,7 @@
 // A card opens the project drawer. Tab "Log": every log row with its computed flag.
 import { useMemo, useState } from 'react';
 import { Download, Flag, Upload } from 'lucide-react';
-import {
-  addDays, earnedByWeek, fmtDate, fmtH, fmtIdx, fmtNum, fmtPctF, hoursGapNote, planFinish, sortProjects, stage, urgencyRank,
-  weeksBack, type PhData, type PhLogEntry, type PhProject, type SortKey,
-} from '@/lib/projectHours/explorer';
+import { addDays, earnedByWeek, fmtDate, fmtH, fmtIdx, fmtNum, fmtPctF, hoursGapNote, planFinish, sortProjects, stage, urgencyRank, weeksBack, type PhData, type PhLogEntry, type PhProject, type SortKey, mppOf, projectMpp } from '@/lib/projectHours/explorer';
 import { Avatars, Bar, Dots, Drawer, Ring, Status } from './ui';
 import { LineChart } from './charts';
 import { downloadXlsx } from './exportXlsx';
@@ -101,6 +98,7 @@ export function ProjectCard({ p, hero, onOpen }: { p: PhProject; hero?: boolean;
 export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData; onClose: () => void }) {
   const s = stage(p);
   const fin = planFinish(p);
+  const pm = projectMpp(p.types);   // v28: the weekly meeting's % next to Log Harian
   const log = data.log.filter(l => (l.project ?? '').toLowerCase() === p.name.toLowerCase());
   const byPic = [...log.reduce((m, l) => m.set(l.pic ?? 'Tanpa PIC', (m.get(l.pic ?? 'Tanpa PIC') ?? 0) + l.hours), new Map<string, number>())].sort((a, b) => b[1] - a[1]);
   const weeks = weeksBack(data.ref_date, 12);
@@ -119,7 +117,9 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
         </div>
       </div>
       <div className="ph-grid ph-g3" style={{ gap: 8 }}>
-        <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Progress</div><div style={{ fontSize: 24, fontWeight: 600 }}>{fmtPctF(p.progress)}</div></div>
+        <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Progress <span title="Dilaporkan tim di Log Harian (resmi)">Log Harian</span></div><div style={{ fontSize: 24, fontWeight: 600 }}>{fmtPctF(p.progress)}</div>
+          {pm && <div className="ph-mpp-pct" title={`% selesai di file MS Project (rapat mingguan) per ${fmtDate(pm.date)}`}>Rapat MS Project <b>{fmtPctF(pm.pct)}</b>
+            <span className="ph-muted"> · {fmtDate(pm.date)}{pm.prev != null && Math.abs(pm.pct - pm.prev) >= 0.005 ? ` · ${pm.pct > pm.prev ? '+' : '−'}${fmtPctF(Math.abs(pm.pct - pm.prev))} dari minggu lalu` : ''}</span></div>}</div>
         <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Allocated</div><div style={{ fontSize: 24, fontWeight: 600 }}>{fmtH(p.allocated)}</div></div>
         <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Plan finish (T&C)</div><div style={{ fontSize: 24, fontWeight: 600, color: fin.late ? 'var(--ph-red)' : undefined }}>{fin.text}</div></div>
       </div>
@@ -129,6 +129,18 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
           <div key={t.slot} className={`ph-step ${s.dots[i]}`} title={`${t.name}: ${t.status}`}><i />{s.dots[i] === 'done' ? '✓ ' : s.dots[i] === 'run' ? '◉ ' : ''}{t.name}</div>
         ))}</div>
       </section>
+      {pm && (
+        <section className="ph-card">
+          <div className="ph-card-title">Progress per tipe <span className="ph-muted" style={{ fontWeight: 500, fontSize: 13 }}>Log Harian · rapat MS Project ({fmtDate(pm.date)})</span></div>
+          <div className="ph-table-wrap"><table className="ph-table ph-mpp-table">
+            <thead><tr><th>Tipe</th><th className="r">Log Harian</th><th className="r">Rapat MS Project</th><th className="r">Minggu lalu</th></tr></thead>
+            <tbody>{p.types.map(t => { const m = mppOf(t); const gap = m ? m.pct - t.progress : 0; return (
+              <tr key={t.slot}><td>{t.name}</td><td className="r">{fmtPctF(t.progress)}</td>
+                <td className={`r${Math.abs(gap) >= 0.2 ? ' ph-mpp-gap' : ''}`} title={Math.abs(gap) >= 0.2 ? 'Beda 20% atau lebih dengan Log Harian' : undefined}>{m ? fmtPctF(m.pct) : '–'}</td>
+                <td className="r ph-muted">{m?.prev != null ? fmtPctF(m.prev) : '–'}</td></tr>); })}</tbody>
+          </table></div>
+        </section>
+      )}
       <section className="ph-card">
         <div className="ph-card-title">Jam terpakai <span className="ph-num">{fmtPctF(p.pct_used)}</span></div>
         <Bar value={p.pct_used ?? 0} tone={(p.pct_used ?? 0) > 1 ? 'over' : undefined} marker={p.progress} />

@@ -10,6 +10,8 @@ export type PhTypeRow = {
   n_pics: number; man_days: number; first_log: string | null; last_log: string | null;
   plan_start: string | null; plan_finish: string | null; plan_status: string; mpp_task: string | null; mpp_pct: number | null;
   actual_start: string | null; actual_finish: string | null; status_start: string; status_finish: string; remark?: string | null;
+  // v28: the weekly meeting's status from MS Project (mpp_pct is then that %, 0..1; without a date it is the workbook's)
+  mpp_pct_date?: string | null; mpp_pct_prev?: number | null; mpp_actual_start?: string | null; mpp_actual_finish?: string | null;
 };
 
 export type PhProject = {
@@ -234,4 +236,18 @@ export function picDays(log: PhLogEntry[], pic: string, monday: string, n = 5): 
     }
     return { date, hours: rows.reduce((s, l) => s + l.hours, 0), blocks: [...blocks.values()] };
   });
+}
+
+// The weekly meeting's progress from MS Project (v28), next to Log Harian's: only a dated status counts (the workbook's
+// old "MPP %" has no date). A project's: weighted by allocated hours over its types that have one.
+export function mppOf(t: Pick<PhTypeRow, 'mpp_pct' | 'mpp_pct_date' | 'mpp_pct_prev'>): { pct: number; date: string; prev: number | null } | null {
+  return t.mpp_pct_date && t.mpp_pct != null ? { pct: Number(t.mpp_pct), date: t.mpp_pct_date, prev: t.mpp_pct_prev ?? null } : null;
+}
+export function projectMpp(types: Pick<PhTypeRow, 'mpp_pct' | 'mpp_pct_date' | 'mpp_pct_prev' | 'allocated'>[]): { pct: number; date: string; prev: number | null } | null {
+  const xs = types.map(t => ({ m: mppOf(t), w: Number(t.allocated) || 0 })).filter((x): x is { m: NonNullable<ReturnType<typeof mppOf>>; w: number } => Boolean(x.m));
+  if (!xs.length) return null;
+  const w = xs.reduce((a, x) => a + x.w, 0);
+  const avg = (f: (x: (typeof xs)[number]) => number) => (w > 0 ? xs.reduce((a, x) => a + f(x) * x.w, 0) / w : xs.reduce((a, x) => a + f(x), 0) / xs.length);
+  const withPrev = xs.every(x => x.m.prev != null);
+  return { pct: avg(x => x.m.pct), date: xs.map(x => x.m.date).sort().pop()!, prev: withPrev ? avg(x => x.m.prev!) : null };
 }

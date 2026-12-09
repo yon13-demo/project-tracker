@@ -62,7 +62,7 @@ describe('weaveTypes: Weave\'s plan as rows for the file', () => {
 });
 
 describe('differs and outName', () => {
-  const ms = { slot: 4, name: 'Function Analysis', start: '2026-09-17', finish: '2026-10-21', hours: 280, people: [], names: [], unknown: [], tasks: [699], detail: [], fileNames: [], how: 'name' as const, shared: [] };
+  const ms = { slot: 4, name: 'Function Analysis', start: '2026-09-17', finish: '2026-10-21', hours: 280, people: [], names: [], unknown: [], tasks: [699], detail: [], fileNames: [], how: 'name' as const, shared: [], percent: null, actualStart: null, actualFinish: null };
   it('dates, hours and PICs, each only when Weave has something else', () => {
     expect(differs(ms, { slot: 4, start: '2026-09-17', finish: '2026-10-21', hours: 280, people: [], deadline: null, progress: 0 }, () => '')).toEqual([]);
     expect(differs(ms, { slot: 4, start: '2026-09-24', finish: '2026-11-04', hours: 300, people: [{ name: 'Bagas', full_name: 'B' }], deadline: null, progress: 0 }, () => '')).toEqual(['tanggal', 'jam', 'PIC']);

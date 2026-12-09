@@ -107,6 +107,24 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
     if (Array.isArray(data)) setMaps(data as MppMap[]);
   }
 
+  // The weekly meeting's progress in the file (v28): saved as this week's status for the project, next to Log Harian.
+  async function saveStatus(r: Row): Promise<string | null> {
+    const m = mappings.get(r.key);
+    if (!file || !m || !r.projectId) return 'Pilih bagian file dan proyek Weave dulu.';
+    const types = m.types.filter(t => t.tasks.length && t.percent != null)
+      .map(t => ({ slot: t.slot, pct: Math.round(t.percent! * 10) / 1000, actual_start: t.actualStart, actual_finish: t.actualFinish, tasks: t.tasks.length }));
+    if (!types.length) return 'Tidak ada progress di file untuk proyek ini.';
+    const { error } = await supabase.rpc('ph_mpp_status_set', { p_project: r.projectId, p_status_date: file.ms.statusDate ?? new Date().toISOString().slice(0, 10),
+      p_types: types, p_file_name: file.ms.fileName });
+    return error ? (/ph_mpp_status_set|schema cache|does not exist/i.test(error.message) ? 'Progress belum bisa disimpan: jalankan migrasi v28 dulu.' : error.message) : null;
+  }
+  async function statusOnly(r: Row) {
+    setBusy(true); setMsg(null);
+    const err = await saveStatus(r);
+    setBusy(false);
+    setMsg(err ? { kind: 'error', text: err } : { kind: 'ok', text: `${projects.find(x => x.id === r.projectId)?.name}: progress MS Project per ${fmtDate(file?.ms.statusDate ?? new Date().toISOString().slice(0, 10))} tersimpan sebagai status minggu ini.` });
+  }
+
   // ── Ke Weave: the file into the plan (first time = the plan; after that the ticked types)
   async function importRow(r: Row) {
     const m = mappings.get(r.key);
@@ -129,6 +147,9 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
       text = e2 ? `Usulan tersimpan, tapi mengambil tipe gagal: ${e2.message}` : `${slots.length} tipe diambil dari MS Project; baseline baru tersimpan.`;
     }
     if (canPlan) await remember([r]);
+    const st = await saveStatus(r);
+    if (!st) text += ' Progress MS Project tersimpan sebagai status minggu ini.';
+    else if (!/Tidak ada progress/.test(st)) text += ` (Progress tidak tersimpan: ${st})`;
     setTake(t => ({ ...t, [r.projectId]: [] }));
     const fresh = await supabase.rpc('ph_plan_get', { p_project: r.projectId });
     setPlans(p => ({ ...p, [r.projectId]: fresh.error ? null : fresh.data as Plan }));
@@ -175,7 +196,7 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
           {rows.map(r => <ProjectBlock key={r.key} r={r} file={file.ms} parts={parts} projects={projects} plan={plans[r.projectId]} mapping={mappings.get(r.key) ?? null}
             team={team} nameOf={nameOf} canPlan={canPlan} dir={dir} take={take[r.projectId] ?? []}
             setTake={s => setTake(t => ({ ...t, [r.projectId]: s }))} setRow={p => setRow(r.key, p)} onRemove={() => setRows(rs => rs.filter(x => x.key !== r.key))}
-            onImport={() => importRow(r)} busy={busy} />)}
+            onImport={() => importRow(r)} onStatus={() => statusOnly(r)} statusDate={file.ms.statusDate} busy={busy} />)}
           <button className="ph-chip" onClick={() => setRows(rs => [...rs, { key: Math.max(0, ...rs.map(x => x.key)) + 1, root: null, projectId: '', picks: {}, how: null }])}>
             <Plus size={14} />Tambah proyek</button>
         </section>
@@ -214,10 +235,10 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
   );
 }
 
-function ProjectBlock({ r, file, parts, projects, plan, mapping, team, nameOf, canPlan, dir, take, setTake, setRow, onRemove, onImport, busy }: {
+function ProjectBlock({ r, file, parts, projects, plan, mapping, team, nameOf, canPlan, dir, take, setTake, setRow, onRemove, onImport, onStatus, statusDate, busy }: {
   r: Row; file: MsFile; parts: ReturnType<typeof fileParts>; projects: WeaveProject[]; plan: Plan | null | undefined; mapping: MsMapping | null;
   team: Person[]; nameOf: Map<string, string>; canPlan: boolean; dir: 'mpp' | 'weave'; take: number[]; setTake: (s: number[]) => void;
-  setRow: (p: Partial<Row>) => void; onRemove: () => void; onImport: () => void; busy: boolean;
+  setRow: (p: Partial<Row>) => void; onRemove: () => void; onImport: () => void; onStatus: () => void; statusDate: string | null; busy: boolean;
 }) {
   const weave = plan ? weaveTypes(plan, team) : [];
   const project = projects.find(p => p.id === r.projectId);
@@ -263,7 +284,7 @@ function ProjectBlock({ r, file, parts, projects, plan, mapping, team, nameOf, c
                   <td>
                     {t.tasks.length ? <>{t.fileNames.join(' + ')} {t.how && <span className={`ph-sync-how-tag ${t.how}`}>{HOW[t.how]}</span>}
                       {t.shared.length > 0 && <span className="ph-muted"> (bersama tipe {t.shared.join(', ')})</span>}
-                      <div className="ph-muted">{range(t.start, t.finish)} · {fmtNum(t.hours)} j{t.people.length ? ` · ${t.people.map(id => nameOf.get(id) ?? '?').join(', ')}` : ''}</div></>
+                      <div className="ph-muted">{range(t.start, t.finish)} · {fmtNum(t.hours)} j{t.people.length ? ` · ${t.people.map(id => nameOf.get(id) ?? '?').join(', ')}` : ''}{t.percent != null ? ` · ${fmtNum(t.percent)}% selesai` : ''}</div></>
                       : <span className="ph-muted">tidak ditemukan</span>}
                     {canPlan && editing !== t.slot && <button className="ph-sync-edit" onClick={() => setEditing(t.slot)}>{t.tasks.length ? 'ubah' : 'pilih task'}</button>}
                     {canPlan && editing === t.slot && <select className="ph-sync-pick" aria-label={`Task MS Project untuk ${WEAVE_TYPES[t.slot - 1]}`} value="" autoFocus
@@ -282,7 +303,7 @@ function ProjectBlock({ r, file, parts, projects, plan, mapping, team, nameOf, c
                       </optgroup>
                     </select>}
                   </td>
-                  <td>{w && (w.start || w.hours) ? <>{range(w.start, w.finish)}<div className="ph-muted">{fmtNum(w.hours)} j{w.people.length ? ` · ${w.people.map(p => p.name).join(', ')}` : ''}{w.deadline ? ` · tenggat ${fmtDate(w.deadline)}` : ''}</div></>
+                  <td>{w && (w.start || w.hours) ? <>{range(w.start, w.finish)}<div className="ph-muted">{fmtNum(w.hours)} j{w.people.length ? ` · ${w.people.map(p => p.name).join(', ')}` : ''}{w.deadline ? ` · tenggat ${fmtDate(w.deadline)}` : ''}{w.progress ? ` · ${fmtNum(Math.round(w.progress * 100))}% (Log Harian)` : ''}</div></>
                     : <span className="ph-muted">{plan?.plan ? '–' : 'belum ada plan'}</span>}</td>
                   <td>{d.map(x => <span key={x} className="ph-sync-diff">{x}</span>)}</td>
                 </tr>
@@ -295,6 +316,10 @@ function ProjectBlock({ r, file, parts, projects, plan, mapping, team, nameOf, c
         <div className="ph-mpp-actions">
           <button className="ph-btn ph-btn-sm ph-btn-primary" onClick={onImport} disabled={busy || (Boolean(plan?.plan) && !take.length)}>
             <GitPullRequestArrow size={14} />{plan?.plan ? `Ambil ke Weave (${take.length} tipe)` : 'Buat plan Weave dari file ini'}</button>
+          <button className="ph-btn ph-btn-sm" onClick={onStatus} disabled={busy || !mapping.types.some(t => t.percent != null)}
+            title="Simpan % selesai dari file (hasil rapat mingguan) sebagai status minggu ini, tanpa mengubah plan">
+            Simpan progress rapat{statusDate ? ` (per ${fmtDate(statusDate)})` : ''}</button>
+          <span className="ph-muted">Mengambil ke Weave juga menyimpan progress-nya.</span>
         </div>
       )}
     </div>

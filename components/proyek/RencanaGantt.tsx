@@ -474,7 +474,9 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     lightbox_header: (_s: Date, _e: Date, t: GanttRow) => esc(t.text.startsWith(`${t.project} · `) ? t.text : `${t.project} · ${t.text}`),
     tooltip_text: (_s: Date, _e: Date, t: GanttRow) => t.type === 'project' ? `<b>${esc(t.text)}</b>` :
       `<b>${esc(t.text)}</b><br>${t.unscheduled ? 'Belum bertanggal' : `${fmtDate(isoDay(t.start_date))} – ${fmtDate(lastDay(t.end_date))}`}`
-      + `<br>PIC: ${esc(picText(t as Row) || '–')}${(t as Row).assigned?.length ? '' : t.pic ? ' (log Weave)' : ''} · Jam ${esc(t.hours)} · progress ${Math.round((t.progress || 0) * 100)}%<br>Status: ${KIND_LABEL[t.kind] ?? ''}`
+      + `<br>PIC: ${esc(picText(t as Row) || '–')}${(t as Row).assigned?.length ? '' : t.pic ? ' (log Weave)' : ''} · Jam ${esc(t.hours)} · progress ${Math.round((t.progress || 0) * 100)}% (Log Harian)`
+      + ((t as Row).mpp ? `<br>Rapat MS Project: ${Math.round((t as Row).mpp!.pct * 100)}% per ${fmtDate((t as Row).mpp!.date)}${(t as Row).mpp!.prev != null ? ` (minggu lalu ${Math.round((t as Row).mpp!.prev! * 100)}%)` : ''}` : '')
+      + `<br>Status: ${KIND_LABEL[t.kind] ?? ''}`
       + (t.source === 'plan' && t.constraint_type && !(t.anchor && t.constraint_type === 'snet' && isoDay(t.constraint_date) === t.anchor) && t.constraint_type !== 'asap'
         ? `<br>Constraint: ${CONSTRAINT_LABEL[t.constraint_type] ?? t.constraint_type} ${fmtDate(isoDay(t.constraint_date))}` : '')
       + ((t as Row).deadline && t.end_date instanceof Date
