@@ -31,7 +31,7 @@ const local = (iso: string) => new Date(`${iso}T00:00:00`);
 type Task = {
   id: string | number; text: string; project: string; slot?: number; task_id?: string; start_date?: Date; end_date?: Date; duration?: number;
   alloc?: number; actual?: number; assigned?: string[]; constraint_type?: string; constraint_date?: Date; deadline?: Date; kind?: string;
-  unscheduled?: boolean; source?: string | null; anchor?: string; segments?: Seg[];
+  unscheduled?: boolean; source?: string | null; anchor?: string; segments?: Seg[]; shares?: Record<string, number>;
 };
 type GanttLike = { calculateDuration: (o: { start_date: Date; end_date: Date; task?: unknown }) => number };
 type Props = {
@@ -62,6 +62,8 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
   const [pauseDays, setPauseDays] = useState('5');
   const [alloc, setAlloc] = useState(String(origAlloc));
   const [people, setPeople] = useState<string[]>(origPeople);
+  // The split of the hours (v26): a % for some PICs; the others share the rest equally. Empty for all = equal.
+  const [pct, setPct] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(t.shares ?? {}).map(([k, v]) => [k, String(Math.round(v * 1000) / 10)])));
   const lockedNow = t.constraint_type === 'fnlt' && !!t.deadline && isoDay(t.constraint_date) === isoDay(t.deadline);
   const [lock, setLock] = useState(lockedNow);
   const anchorOnly = !!t.anchor && t.constraint_type === 'snet' && isoDay(t.constraint_date) === t.anchor;
@@ -87,7 +89,17 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
   }, [effortOn, finishTyped, base, origDays, origPeople.length, people.length, origAlloc, alloc, wpw, holidays]);
   const start = plan.start, fin = plan.finish;
   const days = start && fin && fin >= start ? workDaysOf(start, fin, plan.segs, wpw, holidays).length : 0;
-  const perPerson = people.length && days ? (Number(alloc) || 0) / people.length / days : 0;
+  const typed = people.filter(id => (pct[id] ?? '').trim() !== '');
+  const typedSum = typed.reduce((a, id) => a + (Number(pct[id]) || 0), 0);
+  const restPct = people.length > typed.length ? Math.max(0, 100 - typedSum) / (people.length - typed.length) : 0;
+  const pctOf = (id: string) => (typed.includes(id) ? Number(pct[id]) || 0 : restPct);
+  const splitErr = people.length < 2 || !typed.length ? null
+    : typed.some(id => !(Number(pct[id]) > 0 && Number(pct[id]) <= 100)) ? 'Bagian tiap PIC harus lebih dari 0% dan paling banyak 100%.'
+    : typedSum > 100.05 ? `Bagian PIC berjumlah ${nf.format(typedSum)}%, lebih dari 100%.`
+    : typed.length === people.length && Math.abs(typedSum - 100) > 0.05 ? `Bagian PIC berjumlah ${nf.format(typedSum)}%, harus 100%.` : null;
+  const perDayOf = (id: string) => (people.includes(id) && days ? (Number(alloc) || 0) * (people.length === 1 ? 1 : pctOf(id) / 100) / days : 0);
+  const perPerson = people.length ? Math.max(...people.map(perDayOf)) : 0;
+  const even = !typed.length || people.length < 2;
   const pauses = pausesOf(plan.segs);
 
   // A person's highest planned day inside this window, without this type (what they already carry).
@@ -118,10 +130,12 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
     const ct = lock ? 'fnlt' : ctype;
     const cd = lock ? t.deadline : ['asap', 'alap'].includes(ctype) ? undefined : cdate ? local(cdate) : undefined;
     if (!lock && !['asap', 'alap'].includes(ctype) && !cdate) { setErr('Constraint ini perlu tanggal.'); return; }
+    if (splitErr) { setErr(splitErr); return; }
+    const shares = people.length >= 2 && typed.length ? Object.fromEntries(typed.map(id => [id, Math.round((Number(pct[id]) || 0) * 10) / 1000])) : undefined;
     onSave?.({
       start_date: s, end_date: e, duration: gantt ? gantt.calculateDuration({ start_date: s, end_date: e, task: t }) : days,
       segments: plan.segs.length >= 2 ? plan.segs : undefined,
-      alloc: a, hours: `${Math.round(Number(t.actual ?? 0))} / ${Math.round(a)} h`, assigned: people,
+      alloc: a, hours: `${Math.round(Number(t.actual ?? 0))} / ${Math.round(a)} h`, assigned: people, shares,
       // a type that only had its start anchored keeps that anchor unless a constraint was chosen
       constraint_type: ct === 'asap' && anchorOnly ? 'snet' : ct, constraint_date: ct === 'asap' && anchorOnly ? local(t.anchor!) : cd,
     });
@@ -154,7 +168,7 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
           <label>Selesai<input type="date" value={fin} min={start} disabled={!edit} onChange={e => moveFinish(e.target.value)} /></label>
           <label>Jam alokasi<input type="number" min={0} step={1} value={alloc} disabled={!edit} onChange={e => setAlloc(e.target.value)} /></label>
           <div className="ph-te-fact"><span>Durasi</span><b>{days} hari kerja</b>
-            <small>{people.length ? `≈ ${nf.format(perPerson)} j/hari per orang` : 'belum ada PIC'} · tercatat {nf.format(Number(t.actual ?? 0))} j</small></div>
+            <small>{people.length ? `≈ ${nf.format(perPerson)} j/hari ${even ? 'per orang' : 'paling banyak per orang'}` : 'belum ada PIC'} · tercatat {nf.format(Number(t.actual ?? 0))} j</small></div>
         </div>
         {effortNote && <p className="ph-te-effort">Durasi ikut PIC: {effortNote}. Ketik tanggal selesai untuk menentukannya sendiri.</p>}
 
@@ -162,7 +176,7 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
           <h3>PIC</h3>
           <div className="ph-te-pics">
             {members.map(m => {
-              const on = people.includes(m.id), b = busyIn(m.id), total = b + (on ? perPerson : 0);
+              const on = people.includes(m.id), b = busyIn(m.id), total = b + (on ? perDayOf(m.id) : 0);
               return (
                 <button key={m.id} type="button" className={`ph-te-pic${on ? ' on' : ''}${total > hpd + 1e-9 ? ' over' : ''}`} aria-pressed={on} disabled={!edit} onClick={() => toggle(m.id)}
                   title={`${m.name}: sudah ${nf.format(b)} j/hari di periode ini${on ? `, dengan tipe ini ${nf.format(total)} j/hari` : ''}`}>
@@ -172,6 +186,26 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
               );
             })}
           </div>
+          {people.length >= 2 && (
+            <div className="ph-te-split" role="group" aria-label="Pembagian jam antar PIC">
+              <div className="ph-te-split-head"><b>Pembagian jam</b><small>kosong = rata dari sisanya</small>
+                {typed.length > 0 && edit && <button type="button" className="ph-chip" onClick={() => setPct({})}>Rata semua</button>}</div>
+              {people.map(id => {
+                const m = members.find(x => x.id === id), share = pctOf(id), hours = (Number(alloc) || 0) * share / 100;
+                return (
+                  <label key={id} className="ph-te-split-row">
+                    <span className="ph-av" style={{ background: colorOf.get(id) ?? '#64748b' }}>{(m?.name ?? '?').slice(0, 1).toUpperCase()}</span>
+                    <span className="nm">{m?.name ?? '?'}</span>
+                    <span className="in"><input type="number" min={1} max={100} step={5} inputMode="decimal" value={pct[id] ?? ''} disabled={!edit}
+                      placeholder={nf.format(Math.round(restPct * 10) / 10)} aria-label={`Bagian jam ${m?.name ?? ''} (%)`}
+                      onChange={e => setPct(p => ({ ...p, [id]: e.target.value }))} />%</span>
+                    <span className="h">{nf.format(Math.round(hours * 10) / 10)} j · {nf.format(perDayOf(id))} j/hari</span>
+                  </label>
+                );
+              })}
+              {splitErr && <p className="ph-te-split-err" role="alert">{splitErr}</p>}
+            </div>
+          )}
         </div>
 
         {planned && (

@@ -170,7 +170,24 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
   }, [base]);
   const [tasks, setTasks] = useState<GanttRow[]>(seeded);
   const [links, setLinks] = useState<GanttLink[]>(base.links);
-  useEffect(() => { setTasks(seeded); setLinks(base.links); }, [seeded, base.links]);
+  useEffect(() => { setTasks(seeded); setLinks(base.links); forget({ tasks: seeded, links: base.links }); }, [seeded, base.links]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // the history: every change to the rows or links is a step, except the ones undo, redo and a reset make
+  function forget(now: Snap) { Object.assign(hist.current, { past: [], future: [], last: now, at: 0, quietUntil: Date.now() + 600 }); setHistV(v => v + 1); }
+  function step(from: Snap[], to: Snap[]) {
+    const H = hist.current, snap = from.pop();
+    if (!snap || !H.last) return;
+    to.push(H.last);
+    H.last = snap; H.quietUntil = Date.now() + 600; H.at = 0;
+    setTasks(snap.tasks); setLinks(snap.links); setMsg(null); setHistV(v => v + 1);
+  }
+  useEffect(() => {
+    const H = hist.current, now = { tasks, links };
+    if (!H.last) { H.last = now; return; }
+    if (H.last.tasks === tasks && H.last.links === links) return;
+    if (Date.now() < H.quietUntil) { H.last = now; return; }      // the chart settling after an undo, redo or reset
+    if (Date.now() - H.at > 400) { H.past.push(H.last); if (H.past.length > 60) H.past.shift(); H.future = []; setHistV(v => v + 1); }
+    H.last = now; H.at = Date.now();
+  }, [tasks, links]);
   const pending = useMemo(() => planDiff({ rows: seeded, links: base.links }, { rows: tasks, links }), [seeded, base.links, tasks, links]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
@@ -183,9 +200,17 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
   // The levels run Hari … Tahun; the chart still opens on Minggu, as before.
   const zoomInit = useRef(false);
   useEffect(() => { if (!zoomInit.current && gi && zoom.currentLevel && zoom.currentLevel !== 'minggu') { zoomInit.current = true; zoom.setLevel('minggu'); } else if (gi) zoomInit.current = true; }, [gi, zoom.currentLevel]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Undo / redo of the unsaved steps, kept by Weave (owner 9 Dec: redo did nothing). The chart's own stacks cannot do it:
+  // every change comes back into the chart as new rows, which the chart counts as a new action and so forgets its redo;
+  // and the grid editors, the scissors and a dropped PIC never reached its stack. Here a step is the rows and links before
+  // a change; changes within 400 ms are one step (a drag and the successors it pushes). Load, Batal and Simpan clear it.
+  type Snap = { tasks: GanttRow[]; links: GanttLink[] };
+  const hist = useRef<{ past: Snap[]; future: Snap[]; last: Snap | null; at: number; quietUntil: number }>({ past: [], future: [], last: null, at: 0, quietUntil: 0 });
+  const [histV, setHistV] = useState(0);
   const undo = {
-    canUndo: !!gi && gi.getUndoStack().length > 0, canRedo: !!gi && gi.getRedoStack().length > 0,
-    undo: () => { gi?.undo(); bump(n => n + 1); }, redo: () => { gi?.redo(); bump(n => n + 1); },
+    canUndo: hist.current.past.length > 0, canRedo: hist.current.future.length > 0, v: histV,
+    undo: () => step(hist.current.past, hist.current.future),
+    redo: () => step(hist.current.future, hist.current.past),
   };
   const { isWorkTime } = useWorkTime(ref);
   const today = data.ref_date;
@@ -220,11 +245,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
   // ── Person load (#10, #12): the planned hours of each PIC per working day, from the rows as they are now (unsaved
   // moves and PICs included), against hours/day.
   const hpd = data.settings?.hours_per_day ?? 8;
-  const shareOfPic = useMemo(() => {
-    const m = new Map<string, number | null>();
-    for (const pg of Object.values(plans)) for (const pe of pg?.people ?? []) m.set(`${pe.task_id}:${pe.profile_id}`, pe.share);
-    return m;
-  }, [plans]);
+  // each row carries its PICs' shares (v26), so the load follows an unsaved split too
   // One plan task counts once: two workbook rows can point at the same Weave project (Montreal #1 and #2 are one project
   // in Weave), and the same plan would otherwise load its people twice.
   // A demo project (v25) copies a real plan and its people: it counts only when it is the project shown, else everyone
@@ -234,8 +255,8 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
       && t.start_date instanceof Date && t.end_date instanceof Date && all.findIndex(x => x.task_id === t.task_id) === i
       && (!demoIds.has(t.project_id ?? '') || all.every(x => x.type !== 'task' || demoIds.has(x.project_id ?? ''))))
     .map<LoadItem>(t => ({ id: String(t.id), project: t.project, text: t.text, start: isoDay(t.start_date)!, finish: lastDay(t.end_date)!,
-      alloc: Number(t.alloc) || 0, people: t.assigned!.map(id => ({ id, share: shareOfPic.get(`${t.task_id}:${id}`) ?? null })), segments: t.segments })),
-  wpw, holidaySet), [tasks, shareOfPic, wpw, holidaySet, demoIds]);
+      alloc: Number(t.alloc) || 0, people: t.assigned!.map(id => ({ id, share: t.shares?.[id] ?? null })), segments: t.segments })),
+  wpw, holidaySet), [tasks, wpw, holidaySet, demoIds]);
   const bnecks = useMemo(() => bottlenecks(loads, hpd, today, wpw, holidaySet).filter(b => nameOf.has(b.person)), [loads, hpd, today, wpw, holidaySet, nameOf]);
   useEffect(() => { setBnFocus(f => (f != null && f >= bnecks.length ? null : f)); }, [bnecks.length]);
   const focusItems = useMemo(() => new Set(bnFocus != null ? bnecks[bnFocus]?.items ?? [] : []), [bnFocus, bnecks]);
@@ -922,7 +943,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     const id = setTimeout(goToday, 300); return () => clearTimeout(id);
   }, [group, only, zoom.currentLevel]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const reset = () => { setTasks(seeded); setLinks(base.links); setMsg(null); };
+  const reset = () => { setTasks(seeded); setLinks(base.links); setMsg(null); forget({ tasks: seeded, links: base.links }); };
   async function save() {
     setBusy(true); setMsg(null);
     const done: string[] = [], failed: string[] = [];

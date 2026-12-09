@@ -34,6 +34,7 @@ export type GanttRow = {
   segments?: { start: string; finish: string }[];   // a split type's parts (inclusive days); the bar is their envelope
   alloc?: number; actual?: number;   // hours, for the lane totals
   assigned?: string[];               // profile ids of the people planned on it (ph_plan_people), sorted
+  shares?: Record<string, number>;   // v26: a PIC's part of the hours (0–1) where set; the others share the rest equally
   anchor?: string;   // a plan row with no predecessor keeps its start: held by an SNET on that date that is not saved
 };
 export type GanttLink = { id: string; source: string; target: string; type: '0' | '1' | '2' | '3'; lag: number };
@@ -82,6 +83,9 @@ export function buildGantt(data: PhData, plans: Record<string, PlanGet | undefin
       if (hasPlan && pt) {
         row.task_id = pt.task_id;
         row.assigned = (plan!.people ?? []).filter(x => x.task_id === pt.task_id).map(x => x.profile_id).sort();
+        const sh = (plan!.people ?? []).filter(x => x.task_id === pt.task_id && x.share != null);
+        // always set (empty = equal): the chart keeps a field a new row leaves out, so a split undone would linger there
+        row.shares = Object.fromEntries(sh.map(x => [x.profile_id, Number(x.share)]));
         row.project_id = p.project_id!;
         if ((pt.segments?.length ?? 0) >= 2) row.segments = pt.segments!.map(x => ({ start: String(x.start).slice(0, 10), finish: String(x.finish).slice(0, 10) }));
         const ct = pt.constraint_type ?? 'asap';
@@ -129,7 +133,7 @@ export function isoDay(d: unknown): string | null {
 export const lastDay = (end: unknown) => { const e = isoDay(end); return e ? addDays(e, -1) : null; };
 
 export type TaskChange = { task_id: string; start?: string | null; finish?: string | null; constraint_type?: ConstraintType; constraint_date?: string | null; people?: string[];
-  allocated_hours?: number; segments?: { start: string; finish: string }[] };
+  allocated_hours?: number; segments?: { start: string; finish: string }[]; shares?: Record<string, number | null> };
 export type LinkChange = { from_task: string; to_task: string; type?: 'FS' | 'SS' | 'FF' | 'SF'; lag_days?: number; remove?: true };
 export type ProjectChanges = { project_id: string; project: string; tasks: TaskChange[]; links: LinkChange[];
   moved: number; people: number; hours: number; parts: number; finishBefore: string | null; finishAfter: string | null };
@@ -163,13 +167,18 @@ export function planDiff(before: { rows: GanttRow[]; links: GanttLink[] }, after
     if (c0.type !== c1.type || c0.date !== c1.date) { ch.constraint_type = c1.type; ch.constraint_date = c1.date; }
     const p0 = [...(b.assigned ?? [])].sort().join(','), p1 = [...(a.assigned ?? [])].sort().join(',');
     if (p0 !== p1) ch.people = [...(a.assigned ?? [])].sort();
+    // The split of the hours between the PICs (v26): every PIC of the type, a share or null (= an equal part of the rest).
+    // Compared for the PICs the type has after the edit, so a PIC added or removed without any split sends none.
+    const ids = [...(a.assigned ?? [])].sort();
+    const sh = (r: GanttRow) => JSON.stringify(ids.map(id => [id, r.shares?.[id] ?? null]));
+    if (ids.length && sh(b) !== sh(a)) ch.shares = Object.fromEntries(ids.map(id => [id, a.shares?.[id] ?? null]));
     // Allocated hours, changed in the task editor (saved by ph_plan_set_task since v15).
     if (Math.abs(Number(b.alloc ?? 0) - Number(a.alloc ?? 0)) > 1e-9) ch.allocated_hours = Number(a.alloc ?? 0);
     // A split type's parts (v22). Its dates always go with its parts: dates alone make it one bar again on the server.
     const g0 = JSON.stringify(b.segments ?? []), g1 = JSON.stringify(a.segments ?? []);
     if (g0 !== g1) ch.segments = a.segments ?? [];
     else if ((a.segments?.length ?? 0) >= 2 && 'start' in ch) ch.segments = a.segments;
-    if (Object.keys(ch).length > 1) { const pc = get(b); pc.tasks.push(ch); if ('start' in ch) pc.moved++; if (ch.people) pc.people++; if ('allocated_hours' in ch) pc.hours++; if (g0 !== g1) pc.parts++; }
+    if (Object.keys(ch).length > 1) { const pc = get(b); pc.tasks.push(ch); if ('start' in ch) pc.moved++; if (ch.people || ch.shares) pc.people++; if ('allocated_hours' in ch) pc.hours++; if (g0 !== g1) pc.parts++; }
   }
   const key = (l: GanttLink) => `${l.source}>${l.target}`;
   const l0 = new Map(before.links.map(l => [key(l), l])), l1 = new Map(after.links.map(l => [key(l), l]));

@@ -84,6 +84,19 @@ describe('planDiff', () => {
   const g = () => buildGantt(data([project(1, { project_id: 'P1' })]), { P1: plan });
   const at = (iso: string) => new Date(`${iso}T00:00:00`);
 
+  it('the split of the hours between two PICs (v26): every PIC with a share or null; counted as a PIC change', () => {
+    const b = g();
+    const two = (r: GanttRow) => ({ ...r, assigned: ['u1', 'u2'] });
+    const before = { rows: b.rows.map(r => (r.id === 'p1t1' ? two(r) : r)), links: b.links };
+    const rows: GanttRow[] = before.rows.map(r => (r.id === 'p1t1' ? { ...r, shares: { u1: 0.7 } } : r));
+    const [pc] = planDiff(before, { rows, links: b.links });
+    expect(pc.tasks).toEqual([{ task_id: 'a', shares: { u1: 0.7, u2: null } }]);
+    expect(pc.people).toBe(1);
+    // back to equal: both null
+    const [pc2] = planDiff({ rows, links: b.links }, before);
+    expect(pc2.tasks).toEqual([{ task_id: 'a', shares: { u1: null, u2: null } }]);
+  });
+
   it('nothing changed: no change set (the anchor of a row without predecessor is not a change)', () => {
     const b = g();
     const a = { rows: b.rows.map(r => ({ ...r, start_date: r.start_date ? at(String(r.start_date)) : undefined, end_date: r.end_date ? at(String(r.end_date)) : undefined })), links: b.links };
