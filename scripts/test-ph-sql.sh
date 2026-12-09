@@ -47,6 +47,8 @@ run supabase/schema-v22-rencana-batch3.sql
 run supabase/schema-v22-rencana-batch3.sql   # must be safe to run again
 run supabase/schema-v23-mpp-maps.sql
 run supabase/schema-v23-mpp-maps.sql   # must be safe to run again
+run supabase/schema-v24-person-alias.sql
+run supabase/schema-v24-person-alias.sql   # must be safe to run again
 run supabase/tests/helpers.sql
 run supabase/tests/ph-security.sql
 run supabase/tests/ph-rules.sql
@@ -61,6 +63,7 @@ run supabase/tests/ph-v20.sql
 run supabase/tests/ph-v21.sql
 run supabase/tests/ph-v22.sql
 run supabase/tests/ph-v23-mpp-maps.sql
+run supabase/tests/ph-v24-person-alias.sql
 
 WORKBOOK=$(ls ms-projects/Project_Hour_Tracker_Dashboard_Automation_v23.xlsx ../dashBoc/Project_Hour_Tracker_Dashboard_Automation_v23.xlsx 2>/dev/null | head -1 || true)
 if [ -n "$WORKBOOK" ] && [ -f ms-projects/ph-v23-expected.json ]; then

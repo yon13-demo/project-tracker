@@ -33,10 +33,15 @@ describe('matchProjects', () => {
     const m = matchProjects(f, projects, [{ project_id: 'p-mtl1', code: '2260301', root_name: '#1 Skid', picks: {} }]);
     expect(m.map(x => [x.rootName, x.project?.id, x.how])).toEqual([
       ['2260801_Henkel_ Ims ts ap small mixer', 'p-henkel', 'kode'],
-      ['Loreal CAN Montreal_2x20T Skid', 'p-mtl2', 'nama'],      // "montreal" — the planner corrects it to #2 Skid
       ['Loreal Egypt Revamping for Aminolat Passport', 'p-egypt', 'nama'],
       ['#1 Skid', 'p-mtl1', 'diingat'],
+      ['#2 Skid', 'p-mtl2', 'nama'],      // the skids are the projects; the Montreal summary is not matched as a whole
     ]);
+  });
+  it('a number alone is not enough: the names must agree (master schedule 9 Dec: 260101_Paragon vs IFF 2260101)', () => {
+    const g = readMsProject(XML.replace('2260801_Henkel_ Ims ts ap small mixer', '260101_Paragon_Mixing 10T'), 'x.xml');
+    const ps = [...projects, { id: 'p-iff', code: '2260101', name: 'IFF', company: 'PT. Essence Indonesia' }, { id: 'p-par', code: '2260704', name: 'Paragon', company: 'PT. Paragon Technology and Innovation' }];
+    expect(matchProjects(g, ps, [])[0]).toMatchObject({ rootName: '260101_Paragon_Mixing 10T', how: 'nama', project: { id: 'p-par' } });
   });
   it('a number without its first digit still matches (250908 = 2250908)', () => {
     const g = readMsProject(XML.replace('2260801_Henkel', '260801_Henkel'), 'x.xml');

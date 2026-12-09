@@ -69,3 +69,15 @@ export function deadlineStatus(o: { start: string | null; finish: string | null;
   const spare = wdAfter(forecast, o.finish, o.wpw, o.holidays);
   return { status: spare <= 1 ? 'mepet' : 'aman', days: spare, forecast };
 }
+
+// Why a day is not a working day in Weave's calendar: the holiday's name, "Sabtu" or "Minggu"; null on a working day.
+// A plan from MS Project may start or end on such a day (the PM's files count every day): Rencana keeps the date and
+// shows this instead of moving the bar (owner 9 Dec 2026: "sometimes they start anyway, just give an indicator").
+export function offDayReason(day: string | null, wpw: number, holidays: Set<string>, names: Record<string, string> = {}): string | null {
+  if (!day) return null;
+  if (holidays.has(day)) return names[day] ?? 'hari libur';
+  const dow = new Date(`${day}T00:00:00Z`).getUTCDay();
+  if (dow === 0) return 'Minggu';
+  if (dow === 6 && wpw < 6) return 'Sabtu';
+  return null;
+}

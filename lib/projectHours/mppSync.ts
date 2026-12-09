@@ -30,9 +30,15 @@ export function matchProjects(f: MsFile, projects: WeaveProject[], maps: MppMap[
   const take = (root: number, rootName: string, project: WeaveProject, how: Match['how']) => {
     used.add(project.id); out.push({ root, rootName, project, how });
   };
+  // a part's name with the names above it ("#1 Skid" is read as "Loreal CAN Montreal … #1 Skid")
+  const byUid = new Map(f.tasks.map(t => [t.uid, t]));
+  const fullName = (uid: number) => { const ns: string[] = []; for (let t = byUid.get(uid); t && t.outline >= 1; t = t.parent != null ? byUid.get(t.parent) : undefined) ns.unshift(t.name); return ns.join(' '); };
+  const shared = (a: string, x: WeaveProject) => { const w = words(a); return [...words(`${x.name} ${x.company ?? ''}`)].filter(k => w.has(k)).length; };
+  // a number counts only when the names agree too: the PM's numbers and Weave's are not always the same project
+  // (9 Dec: "260101_Paragon" in the master schedule, while 2260101 is IFF in Weave)
   for (const p of parts) {
     const c = codeOf(p.name);
-    const hit = c ? projects.find(x => !used.has(x.id) && codeHit(x.code, c)) : undefined;
+    const hit = c ? projects.find(x => !used.has(x.id) && codeHit(x.code, c) && shared(p.name, x) > 0) : undefined;
     if (hit) take(p.uid, p.name, hit, 'kode');
   }
   for (const p of parts) {
@@ -41,8 +47,18 @@ export function matchProjects(f: MsFile, projects: WeaveProject[], maps: MppMap[
     const hit = m ? projects.find(x => x.id === m.project_id && !used.has(x.id)) : undefined;
     if (hit) take(p.uid, p.name, hit, 'diingat');
   }
+  // numbered parts ("#1 Skid") to the Weave project with the same number and a word of the name above them
+  const numOf = (s: string) => /#\s*(\d+)/.exec(s)?.[1] ?? null;
+  for (const p of parts.filter(x => x.outline > 1)) {
+    const n = numOf(p.name);
+    if (!n || out.some(m => m.root === p.uid)) continue;
+    const hit = projects.find(x => !used.has(x.id) && numOf(x.name) === n && shared(fullName(p.uid), x) > 0);
+    if (hit) take(p.uid, p.name, hit, 'nama');
+  }
   for (const p of parts.filter(x => x.outline === 1)) {
     if (out.some(m => m.root === p.uid)) continue;
+    // a project file split into numbered parts that are already matched: the parts are the projects, not the whole
+    if (parts.some(q => q.outline > 1 && out.some(m => m.root === q.uid) && fullName(q.uid).startsWith(fullName(p.uid)))) continue;
     const w = words(p.name);
     let best: WeaveProject | undefined, score = 0;
     for (const x of projects) {

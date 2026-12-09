@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { compareWithPlan, findRoots, mapTypes, parseXml, readMsProject, revisionOf, type MsTypeRow } from './msproject';
+import { compareWithPlan, findRoots, mapTypes, matchPerson, parseXml, readMsProject, revisionOf, type MsTypeRow } from './msproject';
 
 const task = (o: Record<string, string | number | undefined>, extra = '') => `<Task>${Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => `<${k}>${v}</${k}>`).join('')}${extra}</Task>`;
 const link = (uid: number, type = 1, lag = 0) => `<PredecessorLink><PredecessorUID>${uid}</PredecessorUID><Type>${type}</Type><LinkLag>${lag}</LinkLag></PredecessorLink>`;
@@ -39,7 +39,7 @@ ${task({ UID: 22, ID: 12, Name: 'Functional Analysis', OutlineLevel: 3, WBS: '2.
 const team = [
   { id: 'p-kinan', full_name: 'Kinan Kusuma', name: 'Kinan' },
   { id: 'p-bagas', full_name: 'Bagas Wicaksono', name: 'Bagas' },
-  { id: 'p-ijl', full_name: 'Ijlaluddin Muhammad', name: 'Ijlaluddin' },
+  { id: 'p-ijl', full_name: 'Ijlaluddin Muhammad', name: 'Ijlaluddin', aliases: ['ijen'] },
 ];
 const slot = (rows: MsTypeRow[], s: number) => rows.find(r => r.slot === s)!;
 
@@ -92,7 +92,7 @@ describe('mapTypes', () => {
     const m = mapTypes(f, 1, team);
     expect(slot(m.types, 1)).toMatchObject({ start: '2026-09-01', finish: '2026-09-23', hours: 40, people: ['p-kinan'], tasks: [10] });
     expect(slot(m.types, 4)).toMatchObject({ start: '2026-10-15', finish: '2026-12-11', hours: 80, tasks: [12], detail: [13] });
-    expect(slot(m.types, 5)).toMatchObject({ hours: 160, people: ['p-bagas'], unknown: ['Ijen'] });
+    expect(slot(m.types, 5)).toMatchObject({ hours: 160, people: ['p-bagas', 'p-ijl'], unknown: [] });
     expect(slot(m.types, 6).tasks).toEqual([]);
     expect(m.missing).toEqual([3, 6, 7, 8]);
   });
@@ -145,5 +145,36 @@ describe.skipIf(!existsSync(REAL))('the real L\'Oréal R3 export', () => {
     const m = mapTypes(f, skid.uid, team);
     expect(slot(m.types, 1).tasks.length).toBe(2);   // Panel Arrangment + Wiring Diagram
     expect(slot(m.types, 4).hours).toBeGreaterThan(0);
+  });
+});
+
+describe('matchPerson: the names the PM uses', () => {
+  const team = [
+    { id: 'a', name: 'Ijlaluddin', full_name: 'Ijlaluddin Something', aliases: ['ijen'] },
+    { id: 'b', name: 'Muhammad A.', full_name: 'Muhammad Irsyad Anafi' },
+    { id: 'c', name: 'Muhammad R.', full_name: 'Muhammad Reza Pratama' },
+  ];
+  it('an alias from Weave (Ijen = Ijlaluddin) and one word of a full name (Irsyad)', () => {
+    expect(matchPerson('Ijen', team)?.id).toBe('a');
+    expect(matchPerson('Ijen', team.map(p => ({ ...p, aliases: [] })))).toBeNull();   // without the alias: unknown
+    expect(matchPerson('Irsyad', team)?.id).toBe('b');
+  });
+  it('a word two people share is not a match', () => {
+    expect(matchPerson('Muhammad', team)?.id).toBeUndefined();
+  });
+});
+
+describe('mapTypes: interleaved types', () => {
+  it('links both ways between two types (a loop at type level) are dropped; others stay', () => {
+    const tk = (o: Record<string, string | number>) => `<Task>${Object.entries(o).map(([k, v]) => k === 'Pred' ? `<PredecessorLink><PredecessorUID>${v}</PredecessorUID><Type>1</Type></PredecessorLink>` : `<${k}>${v}</${k}>`).join('')}</Task>`;
+    const xml = `<Project xmlns="http://schemas.microsoft.com/project"><Tasks>
+${tk({ UID: 1, Name: 'P', OutlineLevel: 1, Summary: 1 })}
+${tk({ UID: 2, Name: 'Wiring Diagram', OutlineLevel: 2, Start: '2026-09-01T08:00:00', Finish: '2026-09-03T17:00:00' })}
+${tk({ UID: 3, Name: 'IO list', OutlineLevel: 2, Start: '2026-09-04T08:00:00', Finish: '2026-09-05T17:00:00', Pred: 2 })}
+${tk({ UID: 4, Name: 'Item List', OutlineLevel: 2, Start: '2026-09-06T08:00:00', Finish: '2026-09-07T17:00:00', Pred: 3 })}
+${tk({ UID: 5, Name: 'Load list', OutlineLevel: 2, Start: '2026-09-08T08:00:00', Finish: '2026-09-09T17:00:00', Pred: 4 })}
+</Tasks></Project>`;
+    const m = mapTypes(readMsProject(xml, 'x.xml'), 1, []);
+    expect(m.links.map(l => `${l.from}->${l.to}`)).toEqual(['1->2']);
   });
 });
