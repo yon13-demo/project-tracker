@@ -26,7 +26,7 @@ export function RingkasanTab({ data, onOpen, onShowLog }: { data: PhData; onOpen
   const thisWeek = perWeek[perWeek.length - 1] ?? 0;
   const types = data.projects.flatMap(p => p.types.map(t => ({ ...t, project: p.name })));
   const running = types.filter(t => t.status === 'Berjalan');
-  const runningLate = running.filter(t => t.status_start.startsWith('Terlambat') || t.status_finish.startsWith('Terlambat'));
+  const runningLate = running.filter(t => (t.status_start ?? '').startsWith('Terlambat') || (t.status_finish ?? '').startsWith('Terlambat'));
   const alarms = data.projects.reduce((n, p) => n + p.alarms, 0);
   const kritis = data.projects.filter(p => p.health === 'KRITIS').length;
   const allocated = data.projects.reduce((n, p) => n + p.allocated, 0);
@@ -103,7 +103,7 @@ export function RingkasanTab({ data, onOpen, onShowLog }: { data: PhData; onOpen
           <div className="ph-card-title">Perlu perhatian</div>
           {attention.length ? <div className="ph-list">{attention.map(p => (
             <button key={p.slot} className="ph-row" onClick={() => onOpen(p.slot)} style={{ border: 0, background: 'none', textAlign: 'left', width: '100%', borderBottom: '1px solid var(--ph-line)' }}>
-              <div className="ph-row-main"><strong>{p.name}</strong><span className="ph-muted" style={{ fontSize: 13 }}>{p.alarm_list[0]?.replace(/^(KRITIS|WASPADA) — /, '') ?? ''}{p.alarm_list.length > 1 ? ` · +${p.alarm_list.length - 1}` : ''}</span></div>
+              <div className="ph-row-main"><strong>{p.name}</strong><span className="ph-muted" style={{ fontSize: 13 }}>{(p.alarm_list ?? [])[0]?.replace(/^(KRITIS|WASPADA) — /, '') ?? ''}{(p.alarm_list ?? []).length > 1 ? ` · +${(p.alarm_list ?? []).length - 1}` : ''}</span></div>
               <Status value={p.health} />
             </button>
           ))}</div> : <p className="ph-muted">Tidak ada proyek KRITIS atau WASPADA.</p>}

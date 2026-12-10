@@ -66,6 +66,7 @@ export function ProjectCard({ p, hero, onOpen }: { p: PhProject; hero?: boolean;
   const gap = hoursGapNote(p);
   const fin = planFinish(p);
   const used = p.pct_used ?? 0;
+  const pics = p.pics ?? [];
   return (
     <button className={`ph-card ph-pcard${hero ? ' ph-hero' : ''}`} onClick={onOpen} aria-label={`${p.name}, ${p.health}. Buka detail`}>
       <div className="ph-pcard-top">
@@ -74,7 +75,7 @@ export function ProjectCard({ p, hero, onOpen }: { p: PhProject; hero?: boolean;
       </div>
       <div>
         <div className="ph-pname">{p.name}</div>
-        <div className="ph-muted" style={{ fontSize: 13, marginTop: 2 }}>{[p.client, p.pics.length ? `PIC: ${p.pics.slice(0, 3).join(', ')}` : null].filter(Boolean).join(' · ') || '–'}</div>
+        <div className="ph-muted" style={{ fontSize: 13, marginTop: 2 }}>{[p.client, pics.length ? `PIC: ${pics.slice(0, 3).join(', ')}` : null].filter(Boolean).join(' · ') || '–'}</div>
       </div>
       <div className="ph-stage">
         <Ring value={p.progress} size={62} />
@@ -93,7 +94,7 @@ export function ProjectCard({ p, hero, onOpen }: { p: PhProject; hero?: boolean;
         <span className="ph-muted" style={{ fontSize: 12 }}>{gap.text}</span>
       </div>
       <div className="ph-pcard-foot">
-        <Avatars names={p.pics} />
+        <Avatars names={pics} />
         <span className={`ph-flag${fin.late ? ' late' : ''}`}><Flag size={13} style={{ verticalAlign: -2, marginRight: 4 }} />{fin.text}</span>
       </div>
     </button>
@@ -174,8 +175,8 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
                 <td>{t.quota_alert === '-' ? '–' : <Status value={t.quota_alert} />}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>{t.plan_start ? `${fmtDate(t.plan_start)} – ${fmtDate(t.plan_finish)}` : '–'}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>{t.actual_start ? `${fmtDate(t.actual_start)} – ${t.actual_finish ? fmtDate(t.actual_finish) : '…'}` : '–'}
-                  {[t.status_start, t.status_finish].filter(x => x.startsWith('Terlambat')).map(x => <div key={x} className="bad" style={{ fontSize: 12 }}>{x}</div>)}</td>
-                <td className="r">{fmtIdx(t.idx)}</td>
+                  {[t.status_start ?? '', t.status_finish ?? ''].filter(x => x.startsWith('Terlambat')).map(x => <div key={x} className="bad" style={{ fontSize: 12 }}>{x}</div>)}</td>
+                <td className="r">{fmtIdx(t.idx ?? null)}</td>
               </tr>
             ))}</tbody>
           </table>
@@ -193,7 +194,7 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
         </section>
         <section className="ph-card">
           <div className="ph-card-title">Alarm <span className="ph-muted" style={{ fontWeight: 500 }}>{p.alarms}</span></div>
-          {p.alarm_list.length ? p.alarm_list.map(a => (
+          {(p.alarm_list ?? []).length ? (p.alarm_list ?? []).map(a => (
             <div key={a} className="ph-alarm"><Status value={a.startsWith('KRITIS') ? 'KRITIS' : 'WASPADA'} label={a.startsWith('KRITIS') ? 'KRITIS' : 'WASPADA'} /><span>{a.replace(/^(KRITIS|WASPADA) — /, '')}</span></div>
           )) : <p className="ph-muted">Tidak ada alarm.</p>}
         </section>

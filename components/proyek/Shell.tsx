@@ -67,16 +67,32 @@ export const TABS = [
 ] as const;
 export type TabId = typeof TABS[number]['id'];
 
-export function useDivision(access?: PhAccess): [PhDiscipline, (d: PhDiscipline) => void, PhDiscipline[]] {
+export function useDivision(access?: PhAccess): [PhDiscipline, (d: PhDiscipline) => void, PhDiscipline[], boolean] {
   const allowed: PhDiscipline[] = access?.disciplines?.length
     ? PH_DISCIPLINE_LIST.filter(d => access.disciplines!.includes(d))
     : PH_DISCIPLINE_LIST;
   const fallback: PhDiscipline = allowed[0] ?? 'electrical_automation';
   const [division, setDivisionState] = useState<PhDiscipline>(fallback);
+  const [divReady, setDivReady] = useState(false);
 
   useEffect(() => {
     const picked = readStoredDiscipline();
-    setDivisionState(allowed.includes(picked) ? picked : fallback);
+    const safe = allowed.includes(picked) ? picked : fallback;
+    setDivisionState(safe);
+    writeStoredDiscipline(safe);
+    if (typeof window !== 'undefined') {
+      const p = new URLSearchParams(window.location.search);
+      const cur = p.get('div');
+      if (safe === 'process' && cur !== 'process') {
+        p.set('div', 'process');
+        window.history.replaceState(null, '', `${window.location.pathname}?${p.toString()}${window.location.hash}`);
+      } else if (safe !== 'process' && cur != null) {
+        p.delete('div');
+        const qs = p.toString();
+        window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+      }
+    }
+    setDivReady(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed.join(',')]);
 
@@ -88,12 +104,12 @@ export function useDivision(access?: PhAccess): [PhDiscipline, (d: PhDiscipline)
       const p = new URLSearchParams(window.location.search);
       if (safe === 'process') p.set('div', 'process'); else p.delete('div');
       const qs = p.toString();
-      window.history.replaceState(null, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed.join(','), fallback]);
 
-  return [division, setDivision, allowed];
+  return [division, setDivision, allowed, divReady];
 }
 
 export function Nav({ tab, onTab, name, access, division = 'electrical_automation', onDivision, children }: {

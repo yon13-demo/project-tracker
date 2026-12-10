@@ -1810,7 +1810,51 @@ begin
       ], null) as alarm_list
     from pz
   ),
-  weeks as (select (v_week - 7 * g)::date as w from generate_series(7, 0, -1) g)
+  weeks as (select (v_week - 7 * g)::date as w from generate_series(7, 0, -1) g),
+  pic_tot as (select coalesce(sum(hours_eff), 0) as total_all from lg),
+  pic_stats as (
+    select pe.slot, pe.id, pe.name,
+      coalesce((select sum(l.hours_eff) from lg l where l.user_id = pe.id), 0) as total_hours,
+      coalesce((select count(distinct l.work_date) from lg l where l.user_id = pe.id), 0)::int as work_days,
+      coalesce((select sum(l.bentrok_inc) from lg l where l.user_id = pe.id), 0)::int as bentrok_days,
+      coalesce((select count(distinct l.work_date) from lg l where l.user_id = pe.id and l.flag = 'Multi-task'), 0)::int as multi_days,
+      coalesce((select count(distinct (l.project_slot, l.type_slot)) from lg l where l.user_id = pe.id), 0)::int as jobs,
+      coalesce((select count(distinct pt.task_id) from public.ph_plan_people pp
+                  join public.ph_plan_tasks pt on pt.task_id = pp.task_id
+                  join projs pr on pr.project_id = pt.project_id
+                 where pp.profile_id = pe.id and pt.discipline = v_disc), 0)::int as jobs_allocated,
+      coalesce((select sum(l.hours_eff) from lg l where l.user_id = pe.id and l.work_date >= v_week and l.work_date <= p_ref), 0) as hours_week,
+      coalesce((select sum(l.hours_eff) from lg l where l.user_id = pe.id and l.work_date >= v_month and l.work_date <= p_ref), 0) as hours_month,
+      coalesce((select sum(l.bentrok_inc) from lg l where l.user_id = pe.id and l.work_date >= v_month and l.work_date <= p_ref), 0)::int as bentrok_days_month
+    from people pe
+  ),
+  port as (
+    select
+      coalesce(sum(alloc), 0) as alloc,
+      coalesce(sum(act), 0) as act,
+      coalesce(sum(earned), 0) as earned,
+      coalesce(sum(ab), 0) as ab,
+      coalesce(sum(ac), 0) as ac,
+      coalesce(sum(n_done), 0)::int as n_done,
+      coalesce(sum(n_over + n_kritis), 0)::int as over_kritis,
+      coalesce(sum(late), 0)::int as late,
+      coalesce(sum(bentrok), 0)::int as bentrok,
+      coalesce(sum(n_kritis_alarms + n_waspada_alarms), 0)::int as alarms,
+      count(*)::int as active,
+      count(*) filter (where health = 'KRITIS')::int as n_kritis,
+      count(*) filter (where health = 'WASPADA')::int as n_waspada,
+      count(*) filter (where health = 'ON TRACK')::int as n_on_track,
+      count(*) filter (where health = 'Belum mulai')::int as n_not_started,
+      case when coalesce(sum(alloc), 0) > 0 then sum(prog * alloc) / sum(alloc) else coalesce(avg(prog), 0) end as prog,
+      case when coalesce(sum(ac), 0) = 0 or coalesce(sum(alloc), 0) = 0 then null else sum(ab) / sum(ac) end as idx_,
+      case when coalesce(sum(act), 0) = 0 or count(*) filter (where eac_ is null and act > 0) > 0 or coalesce(sum(alloc), 0) = 0
+           then null else coalesce(sum(coalesce(eac_, alloc)), 0) end as eac_,
+      (select count(*)::int from tc where allocated > 0 or actual > 0 or progress > 0 or sub_total > 0) as n_types,
+      coalesce((select name from pc order by
+        case health when 'KRITIS' then 0 when 'WASPADA' then 1 when 'Belum mulai' then 2 else 3 end,
+        (n_kritis_alarms + n_waspada_alarms) desc, late desc, act desc, slot limit 1), '-') as most_attention
+    from pc
+  )
   select jsonb_build_object(
     'discipline', private.ph_discipline_meta(v_disc),
     'generated_at', now(), 'timezone', 'Asia/Jakarta', 'today', v_today, 'ref_date', p_ref,
@@ -1819,68 +1863,93 @@ begin
       || case when v_tv then '{}'::jsonb else jsonb_build_object('file_name', 'Weave Native (' || initcap(v_div) || ')', 'check_ok', true) end,
     'settings', jsonb_build_object('hours_per_day', v_hpd, 'warn_pct', v_warn, 'crit_pct', v_crit,
       'workdays_per_week', v_wd, 'index_ok', v_idx_ok, 'index_warn', v_idx_warn,
-      'index_min_used', v_idx_min, 'overrun_pct', v_overrun),
+      'index_min_used', v_idx_min, 'overrun_pct', v_overrun, 'manual_ref_date', null),
     'portfolio', (select jsonb_build_object(
-        'allocated', coalesce(sum(alloc), 0),
-        'actual', coalesce(sum(act), 0),
-        'pct_used', case when coalesce(sum(alloc), 0) = 0 then 0 else sum(act) / sum(alloc) end,
-        'progress', case when coalesce(sum(alloc), 0) > 0 then sum(prog * alloc) / sum(alloc) else coalesce(avg(prog), 0) end,
-        'index', case when coalesce(sum(ac), 0) = 0 or coalesce(sum(alloc), 0) = 0 then null else sum(ab) / sum(ac) end,
-        'active', count(*),
-        'kritis', count(*) filter (where health = 'KRITIS'),
-        'waspada', count(*) filter (where health = 'WASPADA'),
-        'on_track', count(*) filter (where health = 'ON TRACK'),
-        'belum_mulai', count(*) filter (where health = 'Belum mulai'),
-        'alarms', coalesce(sum(n_kritis_alarms + n_waspada_alarms), 0),
-        'late', coalesce(sum(late), 0),
-        'bentrok', coalesce(sum(bentrok), 0)
-      ) from pc),
+        'allocated', pt.alloc,
+        'actual', pt.act,
+        'pct_used', case when pt.alloc = 0 then 0 else pt.act / pt.alloc end,
+        'progress', pt.prog,
+        'earned', pt.earned,
+        'idx', pt.idx_,
+        'eac', pt.eac_,
+        'projection', case when pt.eac_ is null then null else pt.eac_ - pt.alloc end,
+        'n_done', pt.n_done,
+        'n_types', pt.n_types,
+        'over_kritis', pt.over_kritis,
+        'late', pt.late,
+        'bentrok', pt.bentrok,
+        'alarms', pt.alarms,
+        'active', pt.active,
+        'n_kritis', pt.n_kritis,
+        'n_waspada', pt.n_waspada,
+        'n_on_track', pt.n_on_track,
+        'n_not_started', pt.n_not_started,
+        'most_attention', pt.most_attention
+      ) from port pt),
     'work_types', (select coalesce(jsonb_agg(jsonb_build_object('slot', w.slot, 'name', w.name) order by w.slot), '[]'::jsonb) from wt w),
     'projects', (select coalesce(jsonb_agg(jsonb_build_object(
         'slot', p.slot, 'name', p.name, 'code', p.code, 'client', nullif(p.company, ''),
         'allocated', p.alloc, 'actual', p.act, 'pct_used', p.used, 'pct_used_na', (p.alloc = 0 and p.act > 0),
-        'progress', p.prog, 'earned', p.earned, 'index', p.idx_, 'eac', p.eac_, 'projection', p.proj,
+        'progress', p.prog, 'earned', p.earned, 'idx', p.idx_, 'eac', p.eac_, 'projection', p.proj,
         'n_done', p.n_done, 'n_over', p.n_over, 'n_kritis', p.n_kritis, 'over_kritis', p.n_over + p.n_kritis,
         'late', p.late, 'bentrok', p.bentrok, 'prog_vs_hours', p.pvh, 'health', p.health,
         'n_kritis_alarms', p.n_kritis_alarms, 'n_waspada_alarms', p.n_waspada_alarms,
         'alarms', p.n_kritis_alarms + p.n_waspada_alarms, 'alarm_list', to_jsonb(p.alarm_list),
         'plan_start', p.plan_start, 'plan_finish', p.plan_finish,
-        'types', (select jsonb_agg(jsonb_build_object(
+        'pics', (select coalesce(jsonb_agg(q.pic_name order by q.ord, q.pic_name), '[]'::jsonb) from (
+                   select distinct on (x.pic_name) x.pic_name, x.ord from (
+                     select l.pic_name, min(l.row_no) as ord from lg l where l.project_slot = p.slot group by l.pic_name
+                     union all
+                     select pe.name as pic_name, 1000000 + pe.slot as ord
+                       from public.ph_plan_tasks pt
+                       join public.ph_plan_people pp on pp.task_id = pt.task_id
+                       join people pe on pe.id = pp.profile_id
+                      where pt.project_id = p.project_id and pt.discipline = v_disc
+                   ) x order by x.pic_name, x.ord
+                 ) q),
+        'types', (select coalesce(jsonb_agg(jsonb_build_object(
             'slot', t.type_slot, 'name', t.work_type, 'allocated', t.allocated, 'actual', t.actual, 'remaining', t.remaining,
             'pct_used', t.pct_used, 'man_days', t.man_days, 'pic_last', t.pic_last, 'n_pics', t.n_pics,
             'first_log', t.first_log, 'last_log', t.last_log, 'status', t.status, 'quota_alert', t.quota_alert,
             'plan_start', t.plan_start, 'plan_finish', t.plan_finish, 'plan_status', t.plan_status, 'plan_days', t.plan_days,
-            'mpp_pct', t.mpp_pct, 'actual_start', t.actual_start, 'actual_finish', t.actual_finish,
+            'mpp_task', t.mpp_task, 'mpp_pct', t.mpp_pct, 'actual_start', t.actual_start, 'actual_finish', t.actual_finish,
             'status_start', t.status_start, 'status_finish', t.status_finish, 'progress', t.progress,
-            'earned', t.earned, 'index', t.idx, 'eac', t.eac, 'projection', t.projection, 'prog_vs_hours', t.prog_vs_hours,
+            'earned', t.earned, 'idx', t.idx, 'eac', t.eac, 'projection', t.projection, 'prog_vs_hours', t.prog_vs_hours,
             'sub_total', t.sub_total, 'sub_done', t.sub_done
-          ) || case when v_tv then '{}'::jsonb else jsonb_build_object('remark', t.remark, 'mpp_task', t.mpp_task) end
-          order by t.type_slot) from tc t where t.project_slot = p.slot)
-      ) || case when v_tv then '{}'::jsonb else jsonb_build_object('project_id', p.project_id, 'project_name', p.name, 'remarks', null, 'mgmt_note', null) end
+          ) || case when v_tv then '{}'::jsonb else jsonb_build_object('remark', t.remark) end
+          order by t.type_slot), '[]'::jsonb) from tc t where t.project_slot = p.slot)
+      ) || case when v_tv then '{}'::jsonb else jsonb_build_object('project_id', p.project_id, 'project_name', p.name, 'remarks', null, 'mgmt_note', null, 'alarm_text', array_to_string(p.alarm_list, ' | ')) end
       order by p.slot), '[]'::jsonb) from pc p),
     'weeks', (select jsonb_agg(w order by w) from weeks),
     'pics', (select coalesce(jsonb_agg(jsonb_build_object(
-        'slot', pe.slot, 'name', pe.name,
-        'hours_week', coalesce((select sum(l.hours_eff) from lg l where l.user_id = pe.id and l.work_date >= v_week and l.work_date <= p_ref), 0),
-        'hours_month', coalesce((select sum(l.hours_eff) from lg l where l.user_id = pe.id and l.work_date >= v_month and l.work_date <= p_ref), 0),
-        'hours_total', coalesce((select sum(l.hours_eff) from lg l where l.user_id = pe.id), 0),
-        'days_month', coalesce((select count(distinct l.work_date) from lg l where l.user_id = pe.id and l.work_date >= v_month and l.work_date <= p_ref), 0),
-        'bentrok_days_month', coalesce((select sum(l.bentrok_inc) from lg l where l.user_id = pe.id and l.work_date >= v_month and l.work_date <= p_ref), 0),
-        'multitask_days_month', coalesce((select count(distinct l.work_date) from lg l where l.user_id = pe.id and l.flag = 'Multi-task' and l.work_date >= v_month and l.work_date <= p_ref), 0),
-        'n_projects', coalesce((select count(distinct l.project_slot) from lg l where l.user_id = pe.id), 0),
+        'slot', ps.slot, 'name', ps.name,
+        'total_hours', ps.total_hours,
+        'share', case when (select total_all from pic_tot) > 0 then ps.total_hours / (select total_all from pic_tot) else 0 end,
+        'work_days', ps.work_days,
+        'bentrok_days', ps.bentrok_days,
+        'multi_days', ps.multi_days,
+        'jobs', ps.jobs,
+        'jobs_allocated', ps.jobs_allocated,
+        'alert', case when ps.total_hours = 0 then '-'
+                      when ps.bentrok_days > 0 then 'BENTROK'
+                      when ps.hours_week > v_hpd * v_wd then 'Beban tinggi'
+                      else 'Normal' end,
+        'hours_week', ps.hours_week,
+        'hours_month', ps.hours_month,
+        'bentrok_days_month', ps.bentrok_days_month,
         'weeks', (select jsonb_agg(jsonb_build_object('start', w.w,
-            'hours', coalesce((select sum(l.hours_eff) from lg l where l.user_id = pe.id and l.work_date >= w.w and l.work_date < w.w + 7), 0),
-            'bentrok_days', coalesce((select sum(l.bentrok_inc) from lg l where l.user_id = pe.id and l.work_date >= w.w and l.work_date < w.w + 7), 0))
+            'hours', coalesce((select sum(l.hours_eff) from lg l where l.user_id = ps.id and l.work_date >= w.w and l.work_date < w.w + 7), 0),
+            'bentrok_days', coalesce((select sum(l.bentrok_inc) from lg l where l.user_id = ps.id and l.work_date >= w.w and l.work_date < w.w + 7), 0))
           order by w.w) from weeks w)
-      ) order by pe.slot), '[]'::jsonb) from people pe),
+      ) order by ps.slot), '[]'::jsonb) from pic_stats ps),
     'log', case when v_tv then '[]'::jsonb else coalesce((
       select jsonb_agg(jsonb_build_object('row_no', l.row_no, 'date', l.work_date, 'project_slot', l.project_slot,
         'project', l.project_name, 'type_slot', l.type_slot, 'work_type', l.type_name, 'pic', l.pic_name,
-        'hours', l.hours_eff, 'progress', l.progress, 'done', l.done, 'flag', l.flag, 'note', null) order by l.work_date desc, l.row_no desc)
+        'hours', l.hours_eff, 'hours_entered', l.hours_eff, 'progress', l.progress, 'done', l.done, 'flag', l.flag, 'note', null) order by l.work_date desc, l.row_no desc)
       from lg l), '[]'::jsonb) end
   ) into v_out;
 
-  return v_out;
+  return case when v_tv then v_out - 'log' else v_out end;
 end $$;
 
 -- Native TV updates, team, and workload for any non-workbook discipline (e.g. 'process').

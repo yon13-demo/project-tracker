@@ -12,11 +12,11 @@ export default function ProyekKodePage() {
 }
 
 function KodeBody({ kode, access, name }: { kode: string; access: PhAccess; name: string }) {
-  const [division, setDivision] = useDivision(access);
+  const [division, setDivision, , divReady] = useDivision(access);
   return (
     <div className="ph-wrap">
       <Nav tab="proyek" name={name} access={access} division={division} onDivision={setDivision} />
-      <ProjectPage code={kode} canPlan={Boolean(access.can_plan)} division={division} />
+      {divReady ? <ProjectPage code={kode} canPlan={Boolean(access.can_plan)} division={division} /> : <div className="ph-skeleton" style={{ height: 320 }} />}
     </div>
   );
 }

@@ -21,7 +21,7 @@ export default function RencanaPage() {
 }
 
 function Rencana({ access, name }: { access: PhAccess; name: string }) {
-  const [division, setDivision] = useDivision(access);
+  const [division, setDivision, , divReady] = useDivision(access);
   const [data, setData] = useState<PhData | null>(null);
   const [plans, setPlans] = useState<Record<string, PlanGet | undefined>>({});
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +55,7 @@ function Rencana({ access, name }: { access: PhAccess; name: string }) {
     setPlans(map);
     setData(ph);
   }, [division]);
-  useEffect(() => { setData(null); setPlans({}); load(division); }, [division, load]);
+  useEffect(() => { if (!divReady) return; setData(null); setPlans({}); load(division); }, [divReady, division, load]);
 
   async function createPlan(projectId: string) {
     setCreating(projectId);
