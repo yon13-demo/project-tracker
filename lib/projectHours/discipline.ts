@@ -86,8 +86,12 @@ export function writeStoredDiscipline(d: PhDiscipline): void {
 }
 
 export function withDivisionParam(href: string, d: PhDiscipline): string {
-  if (d === 'electrical_automation') return href;
-  const [path, hash = ''] = href.split('#');
-  const sep = path.includes('?') ? '&' : '?';
-  return `${path}${sep}div=process${hash ? `#${hash}` : ''}`;
+  const [withoutHash, hash = ''] = href.split('#');
+  const qIdx = withoutHash.indexOf('?');
+  const path = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+  const params = new URLSearchParams(qIdx >= 0 ? withoutHash.slice(qIdx + 1) : '');
+  if (d === 'process') params.set('div', 'process');
+  else params.delete('div');
+  const qs = params.toString();
+  return `${path}${qs ? `?${qs}` : ''}${hash ? `#${hash}` : ''}`;
 }

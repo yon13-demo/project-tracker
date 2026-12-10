@@ -36,10 +36,10 @@ export function TimTab({ data }: { data: PhData }) {
           <button key={p.name} className="ph-card ph-pcard" onClick={() => setOpen(p.name)} aria-label={`${p.name}, buka detail`}>
             <div className="ph-pcard-top">
               <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><span className="ph-avatar" style={{ width: 44, height: 44 }}>{initials(p.name)}</span><span className="ph-pname" style={{ fontSize: 20 }}>{p.name}</span></span>
-              {p.alert !== '-' && <Status value={p.alert} />}
+              {p.alert && p.alert !== '-' && <Status value={p.alert} />}
             </div>
             <div className="ph-grid ph-g3" style={{ gap: 6 }}>
-              {[['proyek', projects], ['pekerjaan', p.jobs], ['jam', fmtNum(hours)]].map(([k, v]) => (
+              {[['proyek', projects], ['pekerjaan', p.jobs ?? 0], ['jam', fmtNum(hours)]].map(([k, v]) => (
                 <div key={k} className="ph-card-2" style={{ padding: '8px 10px' }}><div style={{ fontSize: 20, fontWeight: 600 }} className="ph-num">{v}</div><div className="ph-muted" style={{ fontSize: 12 }}>{k}</div></div>
               ))}
             </div>
@@ -47,7 +47,7 @@ export function TimTab({ data }: { data: PhData }) {
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}><span>Minggu ini</span><span className="ph-num">{fmtNum(week)} / {fmtNum(cap)} h</span></div>
               <Bar value={week / cap} tone={week > cap ? 'over' : undefined} />
             </div>
-            <span className="ph-muted" style={{ fontSize: 13 }}>{p.bentrok_days} hari bentrok · {p.multi_days} hari multi-task · {p.work_days} hari kerja</span>
+            <span className="ph-muted" style={{ fontSize: 13 }}>{p.bentrok_days ?? 0} hari bentrok · {p.multi_days ?? 0} hari multi-task · {p.work_days ?? 0} hari kerja</span>
           </button>
         ))}
       </div>
@@ -77,7 +77,7 @@ function PicDrawer({ pic, data, onClose }: { pic: PhPic; data: PhData; onClose: 
     <Drawer onClose={onClose} label={`Detail ${pic.name}`}>
       <div className="ph-drawer-head" style={{ paddingRight: 44 }}>
         <div><span className="ph-code">PIC</span><h2 className="ph-title" style={{ fontSize: 30 }}>{pic.name}</h2></div>
-        {pic.alert !== '-' && <Status value={pic.alert} />}
+        {pic.alert && pic.alert !== '-' && <Status value={pic.alert} />}
       </div>
       <section className="ph-card">
         <div className="ph-card-title">Jam per hari, 8 minggu terakhir</div>

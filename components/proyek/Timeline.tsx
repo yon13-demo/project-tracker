@@ -127,7 +127,7 @@ function Gantt({ data, from, to }: { data: PhData; from: string; to: string }) {
       <div className="ph-gantt-axis"><span /><div>{months.map(m => <span key={m} className="ph-gantt-month" style={{ left: `${mid(m)}%` }}>{fmtDate(m).slice(2)}</span>)}</div></div>
       {rows.map(({ p, t }) => {
         const head = p.name !== last; last = p.name;
-        const late = t.status_start.startsWith('Terlambat') || t.status_finish.startsWith('Terlambat');
+        const late = (t.status_start ?? '').startsWith('Terlambat') || (t.status_finish ?? '').startsWith('Terlambat');
         const e = end(t);
         return (
           <div key={`${p.slot}-${t.slot}`}>

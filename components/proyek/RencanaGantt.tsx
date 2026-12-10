@@ -82,12 +82,12 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
   const base = useMemo(() => buildGantt(shown, plans, { flat: group !== 'proyek' }), [shown, plans, group]);
   useEffect(() => { if (only == null) { setCritical(false); setSlackOn(false); } }, [only]);
 
-  // Shared selection scope with /proyek Explorer (supports multiple projects and multiple PICs)
+  // Shared selection scope with /proyek Explorer (isolated per division; supports multiple projects and multiple PICs)
   const scopeRead = useRef(false);
   useEffect(() => {
     if (scopeRead.current || (!(team ?? []).length && team !== null)) return;
     scopeRead.current = true;
-    const sc = readScope();
+    const sc = readScope(division);
     if (!sc) return;
     const validProjs = sc.project.filter(slot => data.projects.some(p => p.slot === slot));
     if (validProjs.length) setOnlyProjects(validProjs);
@@ -95,16 +95,16 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
       .map(nm => (team ?? []).find(t => t.name.toLowerCase() === nm.toLowerCase())?.id)
       .filter((id): id is string => Boolean(id));
     if (validPics.length) setPicFilter(validPics);
-  }, [team, data.projects]);
+  }, [team, data.projects, division]);
   useEffect(() => {
     if (!scopeRead.current) return;
-    const sc = readScope();
+    const sc = readScope(division);
     const picNames = picFilter
       .filter(id => id !== 'none')
       .map(id => (team ?? []).find(t => t.id === id)?.name)
       .filter((nm): nm is string => Boolean(nm));
-    writeScope({ project: onlyProjects, type: sc?.type ?? [], pic: picNames, from: sc?.from ?? '', to: sc?.to ?? '' });
-  }, [onlyProjects, picFilter, team]);
+    writeScope({ project: onlyProjects, type: sc?.type ?? [], pic: picNames, from: sc?.from ?? '', to: sc?.to ?? '' }, division);
+  }, [onlyProjects, picFilter, team, division]);
   useEffect(() => { if (!deadlinesOn) setLockOn(false); }, [deadlinesOn]);
 
   const baselineMap = useMemo(() => {

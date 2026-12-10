@@ -22,7 +22,7 @@ export default function ProyekPage() {
 }
 
 function Explorer({ access, name }: { access: PhAccess; name: string }) {
-  const [division, setDivision] = useDivision(access);
+  const [division, setDivision, , divReady] = useDivision(access);
   const [tab, setTab] = useState<TabId>('ringkasan');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [ready, setReady] = useState(false);
@@ -30,26 +30,27 @@ function Explorer({ access, name }: { access: PhAccess; name: string }) {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
 
-  // URL → state once, then state → URL.
+  // URL → state once division has settled (avoids wiping ?div=process or bleeding Automation scope into Process).
   useEffect(() => {
+    if (!divReady || ready) return;
     const p = new URLSearchParams(window.location.search);
     const t = p.get('tab');
     if (TABS.some(x => x.id === t)) setTab(t as TabId);
     const fromUrl = filtersFromParams(p);
-    const kept = readScope();
+    const kept = readScope(division);
     const empty = !fromUrl.project.length && !fromUrl.type.length && !fromUrl.pic.length && !fromUrl.from && !fromUrl.to;
     setFilters(empty && kept ? { ...fromUrl, project: kept.project, type: kept.type, pic: kept.pic, from: kept.from, to: kept.to } : fromUrl);
     setReady(true);
-  }, []);
+  }, [divReady, division, ready]);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !divReady) return;
     const p = filtersToParams(filters);
     if (tab !== 'ringkasan') p.set('tab', tab);
     if (division === 'process') p.set('div', 'process');
     const qs = p.toString();
-    window.history.replaceState(null, '', qs ? `?${qs}` : window.location.pathname);
-    writeScope({ project: filters.project, type: filters.type, pic: filters.pic, from: filters.from, to: filters.to });
-  }, [tab, filters, division, ready]);
+    window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+    writeScope({ project: filters.project, type: filters.type, pic: filters.pic, from: filters.from, to: filters.to }, division);
+  }, [tab, filters, division, ready, divReady]);
 
   const load = useCallback(async (asOf: string, div: PhDiscipline) => {
     setError(null);
@@ -61,15 +62,18 @@ function Explorer({ access, name }: { access: PhAccess; name: string }) {
     setData(d as PhData);
   }, []);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !divReady) return;
     setOpen(null);
     setData(null);
     load(filters.asOf, division);
-  }, [ready, filters.asOf, division, load]);
+  }, [ready, divReady, filters.asOf, division, load]);
 
   const onDivision = (next: PhDiscipline) => {
     if (next === division) return;
-    setFilters(f => ({ ...NO_FILTERS, q: f.q }));
+    const kept = readScope(next);
+    setFilters(f => kept
+      ? { ...NO_FILTERS, q: f.q, project: kept.project, type: kept.type, pic: kept.pic, from: kept.from, to: kept.to }
+      : { ...NO_FILTERS, q: f.q });
     setDivision(next);
   };
 

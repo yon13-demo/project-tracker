@@ -14,7 +14,8 @@ export const HEALTH_CLASS: Record<string, string> = {
 };
 
 export function Status({ value, label }: { value: string; label?: string }) {
-  return <span className={`ph-status ${HEALTH_CLASS[value] ?? 'ph-s-none'}`}>{label ?? value}</span>;
+  const v = value ?? '';
+  return <span className={`ph-status ${HEALTH_CLASS[v] ?? 'ph-s-none'}`}>{label ?? v}</span>;
 }
 
 export function Ring({ value, size = 64, stroke = 6, label }: { value: number; size?: number; stroke?: number; label?: string }) {
@@ -54,12 +55,13 @@ export function Bar({ value, tone, marker, label }: { value: number; tone?: 'ove
   );
 }
 
-export function Avatars({ names, max = 4 }: { names: string[]; max?: number }) {
-  const shown = names.slice(0, max);
+export function Avatars({ names = [], max = 4 }: { names?: string[]; max?: number }) {
+  const list = names ?? [];
+  const shown = list.slice(0, max);
   return (
-    <span className="ph-avatars" aria-label={names.join(', ')}>
+    <span className="ph-avatars" aria-label={list.join(', ')}>
       {shown.map(n => <span key={n} className="ph-avatar" title={n}>{initials(n)}</span>)}
-      {names.length > max && <span className="ph-avatar" title={names.slice(max).join(', ')}>+{names.length - max}</span>}
+      {list.length > max && <span className="ph-avatar" title={list.slice(max).join(', ')}>+{list.length - max}</span>}
     </span>
   );
 }

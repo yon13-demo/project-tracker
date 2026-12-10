@@ -10,11 +10,11 @@ export default function MppPage() {
 }
 
 function MppBody({ access, name }: { access: PhAccess; name: string }) {
-  const [division, setDivision] = useDivision(access);
+  const [division, setDivision, , divReady] = useDivision(access);
   return (
     <div className="ph-wrap">
       <Nav tab="mpp" name={name} access={access} division={division} onDivision={setDivision} />
-      <MppSync key={division} canPlan={Boolean(access.can_plan)} division={division} />
+      {divReady ? <MppSync key={division} canPlan={Boolean(access.can_plan)} division={division} /> : <div className="ph-skeleton" style={{ height: 320 }} />}
     </div>
   );
 }
