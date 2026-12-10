@@ -31,6 +31,11 @@ describe('shownIds: search and PIC filter', () => {
   it('search and PIC together', () => {
     expect([...shownIds(rows, 'function', 'kinan', names)!].sort()).toEqual(['p2', 'p2t4']);
   });
+  it('supports selecting multiple PICs (including unassigned "none")', () => {
+    expect(shownIds(rows, '', [], names)).toBeNull();
+    expect([...shownIds(rows, '', ['bagas', 'kinan'], names)!].sort()).toEqual(['p1', 'p1t4', 'p2', 'p2t4']);
+    expect([...shownIds(rows, '', ['bagas', 'none'], names)!].sort()).toEqual(['p1', 'p1t4', 'p1t5']);
+  });
 });
 
 describe('fitLevel: the finest zoom where the span fits the width', () => {

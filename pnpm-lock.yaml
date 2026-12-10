@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@dhx/trial-react-gantt':
-        specifier: 10.1.1
-        version: 10.1.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@supabase/ssr':
         specifier: ^0.5.2
         version: 0.5.2(@supabase/supabase-js@2.112.3)
@@ -53,12 +50,6 @@ importers:
         version: 2.1.9(@types/node@22.20.1)
 
 packages:
-
-  '@dhx/trial-react-gantt@10.1.1':
-    resolution: {integrity: sha512-IezeSbK0Dc8fbPUgQ+rPo0Rw6Wb1Een+i6fRnGK7gmeubPh387ht62efn10j7NSrAfn0e6/aQguv9L0U0K4ygA==}
-    peerDependencies:
-      react: '>=18.0.0'
-      react-dom: '>=18.0.0'
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -1192,11 +1183,6 @@ packages:
     engines: {node: '>= 10'}
 
 snapshots:
-
-  '@dhx/trial-react-gantt@10.1.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
-    dependencies:
-      react: 18.3.1
-      react-dom: 18.3.1(react@18.3.1)
 
   '@emnapi/runtime@1.11.3':
     dependencies:

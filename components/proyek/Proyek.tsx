@@ -20,13 +20,14 @@ export function ProyekTab({ data, all, canUpload, health, setHealth, onOpen }: {
   const heroSlot = useMemo(() => [...data.projects].sort((a, b) => urgencyRank(a) - urgencyRank(b))[0]?.slot, [data.projects]);
   const count = (h: string) => all.projects.filter(p => p.health === h).length;
   const allocated = data.projects.reduce((s, p) => s + p.allocated, 0);
+  const actual = data.projects.reduce((s, p) => s + p.actual, 0);
 
   return (
     <>
       <header className="ph-head">
         <div>
           <h1 className="ph-title">Proyek</h1>
-          <p className="ph-sub">{data.projects.length} aktif · {fmtH(allocated)} allocated</p>
+          <p className="ph-sub">{data.projects.length} aktif · {fmtH(actual)} tercatat dari {fmtH(allocated)} allocated</p>
         </div>
         <div className="ph-head-actions">
           <button className="ph-btn" onClick={() => exportProjects(data)}><Download size={15} />Export</button>
@@ -83,7 +84,10 @@ export function ProjectCard({ p, hero, onOpen }: { p: PhProject; hero?: boolean;
         </div>
       </div>
       <div className="ph-card-2" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Jam terpakai</span><strong className="ph-num">{fmtPctF(used)}</strong></div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+          <span>Jam tercatat</span>
+          <strong className="ph-num">{fmtNum(p.actual)} <span className="ph-muted" style={{ fontWeight: 500 }}>/ {fmtH(p.allocated)} · {fmtPctF(used)}</span></strong>
+        </div>
         <Bar value={used} tone={used > 1 ? 'over' : gap.behind && used - p.progress >= 0.1 ? 'over' : undefined} marker={p.progress} label={`Jam terpakai ${fmtPctF(used)}, progress ${fmtPctF(p.progress)}`} />
         <span className="ph-muted" style={{ fontSize: 12 }}>{gap.text}</span>
       </div>
@@ -96,10 +100,14 @@ export function ProjectCard({ p, hero, onOpen }: { p: PhProject; hero?: boolean;
 }
 
 export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData; onClose: () => void }) {
+  const [showAllLog, setShowAllLog] = useState(false);
   const s = stage(p);
   const fin = planFinish(p);
   const pm = projectMpp(p.types);   // v28: the weekly meeting's % next to Log Harian
-  const log = data.log.filter(l => (l.project ?? '').toLowerCase() === p.name.toLowerCase());
+  const log = useMemo(() => data.log
+    .filter(l => (l.project ?? '').toLowerCase() === p.name.toLowerCase())
+    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.row_no - a.row_no), [data.log, p.name]);
+  const logTotal = log.reduce((n, l) => n + l.hours, 0);
   const byPic = [...log.reduce((m, l) => m.set(l.pic ?? 'Tanpa PIC', (m.get(l.pic ?? 'Tanpa PIC') ?? 0) + l.hours), new Map<string, number>())].sort((a, b) => b[1] - a[1]);
   const weeks = weeksBack(data.ref_date, 12);
   const cumHours = weeks.map(w => log.filter(l => l.date && l.date < addDays(w, 7)).reduce((t, l) => t + l.hours, 0));
@@ -116,11 +124,13 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
           <Status value={p.health} />
         </div>
       </div>
-      <div className="ph-grid ph-g3" style={{ gap: 8 }}>
+      <div className="ph-grid ph-g2" style={{ gap: 8 }}>
         <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Progress <span title="Dilaporkan tim di Log Harian (resmi)">Log Harian</span></div><div style={{ fontSize: 24, fontWeight: 600 }}>{fmtPctF(p.progress)}</div>
           {pm && <div className="ph-mpp-pct" title={`% selesai di file MS Project (rapat mingguan) per ${fmtDate(pm.date)}`}>Rapat MS Project <b>{fmtPctF(pm.pct)}</b>
             <span className="ph-muted"> · {fmtDate(pm.date)}{pm.prev != null && Math.abs(pm.pct - pm.prev) >= 0.005 ? ` · ${pm.pct > pm.prev ? '+' : '−'}${fmtPctF(Math.abs(pm.pct - pm.prev))} dari minggu lalu` : ''}</span></div>}</div>
-        <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Allocated</div><div style={{ fontSize: 24, fontWeight: 600 }}>{fmtH(p.allocated)}</div></div>
+        <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Jam tercatat (Actual)</div><div style={{ fontSize: 24, fontWeight: 600 }} className="ph-num">{fmtH(p.actual)}</div>
+          <div className="ph-muted" style={{ fontSize: 12 }}>{fmtPctF(p.pct_used)} dari {fmtH(p.allocated)} · {log.length} entri</div></div>
+        <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Allocated</div><div style={{ fontSize: 24, fontWeight: 600 }} className="ph-num">{fmtH(p.allocated)}</div></div>
         <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Plan finish (T&C)</div><div style={{ fontSize: 24, fontWeight: 600, color: fin.late ? 'var(--ph-red)' : undefined }}>{fin.text}</div></div>
       </div>
       <section className="ph-card">
@@ -183,6 +193,36 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
           )) : <p className="ph-muted">Tidak ada alarm.</p>}
         </section>
       </div>
+      <section className="ph-card">
+        <div className="ph-card-title">
+          <span>Log jam proyek <span className="ph-muted" style={{ fontWeight: 500, fontSize: 13 }}>· {fmtNum(log.length)} entri ({fmtH(logTotal)})</span></span>
+          {log.length > 0 && <button className="ph-btn ph-btn-sm" onClick={() => exportLog(log)}><Download size={13} />Export</button>}
+        </div>
+        {log.length ? (
+          <>
+            <div className="ph-table-wrap">
+              <table className="ph-table">
+                <thead><tr><th>Tanggal</th><th>Tipe</th><th>PIC</th><th className="r">Jam</th><th className="r">Progress</th><th>Catatan</th></tr></thead>
+                <tbody>{(showAllLog ? log : log.slice(0, 10)).map(l => (
+                  <tr key={l.row_no}>
+                    <td style={{ whiteSpace: 'nowrap' }}>{fmtDate(l.date)}</td>
+                    <td>{l.work_type ?? '–'}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{l.pic ?? '–'}</td>
+                    <td className="r"><strong>{fmtNum(l.hours)} h</strong></td>
+                    <td className="r">{l.done ? 'Selesai' : l.progress != null ? fmtPctF(l.progress) : '–'}</td>
+                    <td className="ph-muted">{l.note ?? ''}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            {log.length > 10 && (
+              <button type="button" className="ph-btn ph-btn-sm" style={{ marginTop: 10 }} onClick={() => setShowAllLog(v => !v)}>
+                {showAllLog ? 'Ringkas (10 terbaru)' : `Tampilkan semua (${log.length} entri)`}
+              </button>
+            )}
+          </>
+        ) : <p className="ph-muted">Belum ada entri log jam di proyek ini.</p>}
+      </section>
       {(p.remarks || p.mgmt_note) && (
         <section className="ph-card">
           {p.remarks && <><div className="ph-card-title">Remarks</div><p style={{ whiteSpace: 'pre-line', color: 'var(--ph-ink)' }}>{p.remarks}</p></>}
@@ -201,11 +241,12 @@ export function LogTable({ log, limit }: { log: PhLogEntry[]; limit?: number }) 
     else r.sort((a, b) => (order === 'new' ? -1 : 1) * ((a.date ?? '').localeCompare(b.date ?? '') || a.row_no - b.row_no));
     return limit ? r.slice(0, limit) : r;
   }, [log, order, limit]);
+  const totalHours = useMemo(() => log.reduce((n, l) => n + l.hours, 0), [log]);
   return (
     <section className="ph-card">
       {!limit && (
         <div className="ph-card-title">
-          <span>{fmtNum(log.length)} baris log</span>
+          <span>{fmtNum(log.length)} baris log <span className="ph-muted" style={{ fontWeight: 500, fontSize: 13 }}>· {fmtH(totalHours)} tercatat</span></span>
           <span style={{ display: 'flex', gap: 8 }}>
             <select className="ph-select" value={order} onChange={e => setOrder(e.target.value as typeof order)} aria-label="Urutkan log">
               <option value="new">Terbaru</option><option value="old">Terlama</option><option value="hours">Jam terbanyak</option>

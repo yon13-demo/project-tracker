@@ -4,7 +4,7 @@
 // work type not finished yet, on the row of its last PIC) — and a Gantt of plan vs actual per project × type.
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { addDays, fmtDate, fmtH, fmtNum, mondayOf, picDays, type PhData } from '@/lib/projectHours/explorer';
+import { addDays, allLogPics, fmtDate, fmtH, fmtNum, mondayOf, picDays, type PhData } from '@/lib/projectHours/explorer';
 import { Bar } from './ui';
 
 // from / to: the filter bar's period; when both are set, the Gantt shows that window instead of the 12 months around the reference date.
@@ -30,6 +30,7 @@ export function TimelineTab({ data, from = '', to = '' }: { data: PhData; from?:
 
 function WeekView({ data, monday, setMonday }: { data: PhData; monday: string; setMonday: (d: string) => void }) {
   const s = data.settings!;
+  const pics = useMemo(() => allLogPics(data), [data]);
   const cap = s.hours_per_day * s.workdays_per_week;
   const planned = useMemo(() => data.projects.flatMap(p => p.types
     .filter(t => t.status !== 'Selesai' && t.plan_start && t.plan_finish && t.pic_last)
@@ -52,7 +53,7 @@ function WeekView({ data, monday, setMonday }: { data: PhData; monday: string; s
           <span />{[0, 1, 2, 3, 4].map(i => { const d = addDays(monday, i); return <span key={i} className="ph-week-head" style={d === today ? { color: 'var(--ph-ink)', fontWeight: 700 } : undefined}>{fmtDate(d, 'day').split(' ').slice(0, 2).join(' ')}</span>; })}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {data.pics.map(p => {
+          {pics.map(p => {
             const days = picDays(data.log, p.name, monday, 5);
             return (
               <div key={p.name} className="ph-week">
@@ -60,8 +61,8 @@ function WeekView({ data, monday, setMonday }: { data: PhData; monday: string; s
                 {days.map(d => {
                   const plans = planned.filter(x => x.pic === p.name && x.from <= d.date && x.to >= d.date && !d.blocks.some(b => b.project === x.project && b.work_type === x.work_type));
                   return (
-                    <div key={d.date} className={`ph-week-cell${d.hours > s.hours_per_day ? ' bentrok' : ''}`}>
-                      {d.blocks.map(b => <span key={b.project + b.work_type} className="ph-block" title={`${fmtNum(b.hours)} h`}>{b.project} <small>· {b.work_type}</small></span>)}
+                    <div key={d.date} className={`ph-week-cell${d.hours > s.hours_per_day ? ' bentrok' : ''}`} title={d.hours ? `${fmtNum(d.hours)} h` : undefined}>
+                      {d.blocks.map(b => <span key={b.project + b.work_type} className="ph-block" title={`${fmtNum(b.hours)} h`}><span>{b.project} <small>· {b.work_type}</small></span><b className="ph-block-h">{fmtNum(b.hours)}h</b></span>)}
                       {d.date > today && plans.slice(0, 2).map(x => <span key={x.project + x.work_type} className="ph-block plan" title="Rencana MS Project (PIC terakhir)">{x.project} <small>· {x.work_type}</small></span>)}
                     </div>
                   );
@@ -88,7 +89,7 @@ function WeekView({ data, monday, setMonday }: { data: PhData; monday: string; s
         <section className="ph-card">
           <div className="ph-card-title">Masih ada ruang <span className="ph-muted" style={{ fontWeight: 500, fontSize: 13 }}>minggu ini</span></div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {data.pics.map(p => ({ name: p.name, h: weekRows.filter(l => l.pic === p.name).reduce((n, l) => n + l.hours, 0) }))
+            {pics.map(p => ({ name: p.name, h: weekRows.filter(l => l.pic === p.name).reduce((n, l) => n + l.hours, 0) }))
               .sort((a, b) => a.h - b.h).map(x => (
                 <div key={x.name}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><strong>{x.name}</strong><span className="ph-muted ph-num">{fmtH(Math.max(0, cap - x.h))} ruang</span></div>

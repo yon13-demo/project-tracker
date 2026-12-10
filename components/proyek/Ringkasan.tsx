@@ -4,7 +4,7 @@
 import { useMemo } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
 import {
-  earnedByWeek, fmtDate, fmtH, fmtNum, fmtPctF, mondayOf, picDays, planFinish, urgencyRank, weeklyHours, weeksBack, type PhData,
+  allLogPics, earnedByWeek, fmtDate, fmtH, fmtNum, fmtPctF, mondayOf, picDays, planFinish, urgencyRank, weeklyHours, weeksBack, type PhData,
 } from '@/lib/projectHours/explorer';
 import { Bar, Dots, Status } from './ui';
 import { LineChart, Sparkline } from './charts';
@@ -12,8 +12,9 @@ import { LogTable } from './Proyek';
 
 const when = (iso: string) => new Date(iso).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-export function RingkasanTab({ data, onOpen }: { data: PhData; onOpen: (slot: number) => void }) {
+export function RingkasanTab({ data, onOpen, onShowLog }: { data: PhData; onOpen: (slot: number) => void; onShowLog?: () => void }) {
   const s = data.settings!;
+  const pics = useMemo(() => allLogPics(data), [data]);
   const monday = mondayOf(data.ref_date);
   // The PIC strip shows this week or, before anything is logged this week, the last week that has log rows.
   const lastLog = data.log.reduce((m, l) => (l.date && l.date <= data.ref_date && l.date > m ? l.date : m), '');
@@ -39,7 +40,7 @@ export function RingkasanTab({ data, onOpen }: { data: PhData; onOpen: (slot: nu
     const alloc = ts.reduce((n, t) => n + t.allocated, 0);
     return { name: wt.name, alloc, progress: alloc ? ts.reduce((n, t) => n + t.earned, 0) / alloc : 0 };
   }).filter(t => t.alloc > 0);
-  const room = data.pics.map(p => ({ name: p.name, hours: data.log.filter(l => l.pic === p.name && l.date && l.date >= monday && l.date <= data.ref_date).reduce((n, l) => n + l.hours, 0) }))
+  const room = pics.map(p => ({ name: p.name, hours: data.log.filter(l => l.pic === p.name && l.date && l.date >= monday && l.date <= data.ref_date).reduce((n, l) => n + l.hours, 0) }))
     .sort((a, b) => a.hours - b.hours);
 
   return (
@@ -54,7 +55,7 @@ export function RingkasanTab({ data, onOpen }: { data: PhData; onOpen: (slot: nu
       <div className="ph-grid ph-g4">
         <div className="ph-card ph-hero ph-kpi">
           <span className="ph-kpi-label">Jam minggu ini</span>
-          <span className="ph-kpi-value">{fmtNum(thisWeek)} <small>/ {fmtNum(capacityWeek * data.pics.length)} h</small></span>
+          <span className="ph-kpi-value">{fmtNum(thisWeek)} <small>/ {fmtNum(capacityWeek * pics.length)} h</small></span>
           <span className="ph-kpi-foot" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>minggu lalu {fmtNum(perWeek[perWeek.length - 2] ?? 0)} h<Sparkline values={perWeek} /></span>
         </div>
         <div className="ph-card ph-kpi">
@@ -68,9 +69,10 @@ export function RingkasanTab({ data, onOpen }: { data: PhData; onOpen: (slot: nu
           <span className="ph-kpi-foot">{data.projects.filter(p => p.health === 'WASPADA').length} proyek WASPADA</span>
         </div>
         <div className="ph-card ph-kpi">
-          <span className="ph-kpi-label">Sisa allocated</span>
-          <span className="ph-kpi-value">{fmtNum(allocated - actual)} <small>h dari {fmtNum(allocated)}</small></span>
+          <span className="ph-kpi-label">Jam tercatat</span>
+          <span className="ph-kpi-value">{fmtNum(actual)} <small>/ {fmtNum(allocated)} h</small></span>
           <Bar value={allocated ? actual / allocated : 0} label={`${fmtPctF(allocated ? actual / allocated : 0)} terpakai`} />
+          <span className="ph-kpi-foot">{fmtPctF(allocated ? actual / allocated : 0)} terpakai · sisa {fmtH(Math.max(0, allocated - actual))}</span>
         </div>
       </div>
 
@@ -81,14 +83,14 @@ export function RingkasanTab({ data, onOpen }: { data: PhData; onOpen: (slot: nu
             <span />{[0, 1, 2, 3, 4].map(i => <span key={i} className="ph-week-head">{fmtDate(addDaysIso(strip, i), 'day').split(' ').slice(0, 2).join(' ')}</span>)}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {data.pics.map(p => {
+            {pics.map(p => {
               const days = picDays(data.log, p.name, strip, 5);
               return (
                 <div key={p.name} className="ph-week">
                   <span className="ph-week-name">{p.name}</span>
                   {days.map(d => (
                     <div key={d.date} className={`ph-week-cell${d.hours > s.hours_per_day ? ' bentrok' : ''}`} title={d.hours > s.hours_per_day ? `BENTROK: ${fmtNum(d.hours)} h` : `${fmtNum(d.hours)} h`}>
-                      {d.blocks.map(b => <span key={b.project + b.work_type} className="ph-block">{b.project} <small>· {b.work_type}</small></span>)}
+                      {d.blocks.map(b => <span key={b.project + b.work_type} className="ph-block"><span>{b.project} <small>· {b.work_type}</small></span><b className="ph-block-h">{fmtNum(b.hours)}h</b></span>)}
                     </div>
                   ))}
                 </div>
@@ -134,6 +136,7 @@ export function RingkasanTab({ data, onOpen }: { data: PhData; onOpen: (slot: nu
               <button key={p.slot} className="ph-row" onClick={() => onOpen(p.slot)} style={{ border: 0, background: 'none', textAlign: 'left', width: '100%', borderBottom: '1px solid var(--ph-line)' }}>
                 <div className="ph-row-main"><strong>{p.name}</strong><span className="ph-muted" style={{ fontSize: 12 }}>{p.code ?? ''}</span></div>
                 <Dots project={p} />
+                <span className="ph-num ph-muted" style={{ whiteSpace: 'nowrap', fontSize: 12, textAlign: 'right' }}>{fmtNum(p.actual)} / {fmtH(p.allocated)}</span>
                 <span className="ph-num" style={{ width: 52, textAlign: 'right', fontWeight: 600 }}>{fmtPctF(p.progress)}</span>
                 <span className={`ph-flag${fin.late ? ' late' : ''}`} style={{ width: 120, textAlign: 'right' }}>{fin.text}</span>
               </button>
@@ -168,7 +171,10 @@ export function RingkasanTab({ data, onOpen }: { data: PhData; onOpen: (slot: nu
           </div>
         </section>
         <div>
-          <div className="ph-card-title" style={{ margin: '0 4px 10px' }}>Log terbaru</div>
+          <div className="ph-card-title" style={{ margin: '0 4px 10px' }}>
+            <span>Log jam terbaru <span className="ph-muted" style={{ fontWeight: 500, fontSize: 13 }}>· {fmtNum(data.log.length)} entri ({fmtH(data.log.reduce((n, l) => n + l.hours, 0))})</span></span>
+            {onShowLog && <button type="button" className="ph-btn ph-btn-sm" onClick={onShowLog}>Lihat semua log</button>}
+          </div>
           <LogTable log={data.log} limit={5} />
         </div>
       </div>

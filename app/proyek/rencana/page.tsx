@@ -1,6 +1,6 @@
 'use client';
 
-// Rencana: every active project's plan in one Gantt (DHTMLX Gantt PRO, evaluation; GANTT_RESEARCH.md, 3 Dec 2026).
+// Rencana: every active project's plan in one open-source custom Gantt (no external Gantt library).
 // Data: ph_explorer() for the projects and their MS Project dates, then ph_plan_get() for each project linked to Weave
 // (schema v12), holidays from ph_calendar (v13), the Automation people for the "Tim" lanes from ph_team (v15). Read-only for viewers; planners edit and save (ph_plan_apply, v13).
 import { useCallback, useEffect, useState } from 'react';
@@ -65,7 +65,6 @@ function Rencana({ access, name }: { access: PhAccess; name: string }) {
             {data?.upload && <> · per {fmtDate(data.ref_date, 'long')} · MS Project {fmtDate(data.upload.mpp_export_date)}</>}
           </p>
         </div>
-        <span className="ph-chip" title="DHTMLX Gantt PRO, versi evaluasi 30 hari">Uji coba DHTMLX Gantt PRO</span>
       </header>
 
       {error && <div className="ph-note error" role="alert">{error}</div>}
