@@ -1504,14 +1504,78 @@ function AdminView({
     }).filter((x: any) => x.hours < lowLimit);
   }, [users, workLogs, last7Days, lowLimit]);
 
+  const pendingCount = useMemo(() => tasks.proposals.filter(p => p.status === 'pending').length, [tasks.proposals]);
   const visibleEmployeeUsers = users.filter((u: Profile) => !(u.email && isProtectedDomain(u.email)) && (!isDeveloperEmail(u.email) || Boolean(u.dev_access)));
+
+  const sections = useMemo(() => {
+    const items: { id: string; label: string; badge?: number; warn?: boolean }[] = [
+      { id: 'admin-rekapan', label: t.records },
+    ];
+    if (tasks.enabled && pendingCount > 0) {
+      items.push({ id: 'admin-persetujuan', label: t.progressReview, badge: pendingCount, warn: true });
+    }
+    items.push({ id: 'admin-proyek', label: t.projectList, badge: projects.length });
+    if (manualGroups.length > 0) {
+      items.push({ id: 'admin-manual', label: t.manualProjects, badge: manualGroups.length, warn: true });
+    }
+    items.push(
+      { id: 'admin-karyawan', label: t.userList, badge: visibleEmployeeUsers.length },
+      { id: 'admin-pengaturan', label: t.adminSettings },
+    );
+    return items;
+  }, [t, tasks.enabled, pendingCount, projects.length, manualGroups.length, visibleEmployeeUsers.length]);
+
+  const [activeSection, setActiveSection] = useState('admin-rekapan');
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const els = sections.map(s => document.getElementById(s.id)).filter((el): el is HTMLElement => Boolean(el));
+    if (!els.length) return;
+    const io = new IntersectionObserver(
+      entries => {
+        const vis = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (vis[0]?.target.id) setActiveSection(vis[0].target.id);
+      },
+      { rootMargin: '-76px 0px -55% 0px', threshold: 0 },
+    );
+    els.forEach(el => io.observe(el));
+    return () => io.disconnect();
+  }, [sections]);
+
+  function jumpTo(id: string) {
+    setActiveSection(id);
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
   return (
     <div className="admin-view">
       <HoursHero t={t} lang={lang} logs={workLogs} totalHours={totalHours} projectCount={projects.length} peopleCount={visibleEmployeeUsers.length} tasks={tasks.enabled ? tasks.tasks : undefined} offDays={offDays} />
 
+      <nav className="admin-jumpbar" aria-label={lang === 'id' ? 'Navigasi bagian admin' : 'Admin sections'}>
+        <div className="admin-jumpbar-links">
+          {sections.map(s => (
+            <button
+              key={s.id}
+              type="button"
+              className={`admin-jump-btn${activeSection === s.id ? ' active' : ''}${s.warn ? ' warn' : ''}`}
+              onClick={() => jumpTo(s.id)}
+            >
+              <span>{s.label}</span>
+              {s.badge != null && <b className="admin-jump-badge">{s.badge}</b>}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="admin-jump-top"
+          title={lang === 'id' ? 'Kembali ke atas' : 'Back to top'}
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        >
+          ↑
+        </button>
+      </nav>
+
       {/* Records */}
-      <div className="admin-section records-section">
+      <div id="admin-rekapan" className="admin-section records-section admin-anchor">
         <div className="section-header">
           <h2>{t.records} <span className="records-count">{records.length} {t.entriesCount} · {Math.round(records.reduce((s: number, r: WorkLog) => s + (r.hours || 0), 0) * 10) / 10} {t.hoursUnit}</span></h2>
           <div className="section-actions">
@@ -1585,27 +1649,43 @@ function AdminView({
       </div>
 
       {tasks.enabled && (
-        <ProgressReviewList t={t} lang={lang} proposals={tasks.proposals} tasks={tasks.tasks} projects={projects} workLogs={workLogs}
-          userName={(id: string) => users.find((u: Profile) => u.id === id)?.full_name || '—'} onReview={tasks.review} />
+        <div id="admin-persetujuan" className="admin-anchor">
+          <ProgressReviewList t={t} lang={lang} proposals={tasks.proposals} tasks={tasks.tasks} projects={projects} workLogs={workLogs}
+            userName={(id: string) => users.find((u: Profile) => u.id === id)?.full_name || '—'} onReview={tasks.review} />
+        </div>
       )}
-      <ProjectList t={t} projects={projects} onCreate={onCreate} onEdit={onEdit} onToggleActive={onToggleActive} onDelete={onDelete}
-        onTasks={tasks.enabled ? (p: Project) => setTasksProjectId(id => (id === p.id ? null : p.id)) : undefined}
-        progressOf={tasks.enabled ? (p: Project) => progressByProject.get(p.id) ?? null : undefined}
-        tasksOf={tasks.enabled ? (p: Project) => tasks.tasks.filter(x => x.project_id === p.id) : undefined} />
+      <div id="admin-proyek" className="admin-anchor">
+        <ProjectList t={t} projects={projects} onCreate={onCreate} onEdit={onEdit} onToggleActive={onToggleActive} onDelete={onDelete}
+          onTasks={tasks.enabled ? (p: Project) => {
+            setTasksProjectId(id => {
+              const next = id === p.id ? null : p.id;
+              if (next) setTimeout(() => document.getElementById('admin-proyek-tasks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+              return next;
+            });
+          } : undefined}
+          progressOf={tasks.enabled ? (p: Project) => progressByProject.get(p.id) ?? null : undefined}
+          tasksOf={tasks.enabled ? (p: Project) => tasks.tasks.filter(x => x.project_id === p.id) : undefined} />
+      </div>
       {tasks.enabled && tasksProject && (
-        <ProjectTasksPanel t={t} project={tasksProject} tasks={tasks.tasks} pendingByTask={pendingByTask} loggedTaskIds={loggedTaskIds}
-          openingHoursEnabled={tasks.openingHoursEnabled}
-          onSave={tasks.saveTask} onReorder={tasks.reorder} onDelete={tasks.deleteTask} onSetProgress={tasks.setProgress}
-          onSetOpeningHours={tasks.setOpeningHours} onFillOpeningHours={tasks.fillProjectOpeningHours}
-          onClose={() => setTasksProjectId(null)} />
+        <div id="admin-proyek-tasks" className="admin-anchor">
+          <ProjectTasksPanel t={t} project={tasksProject} tasks={tasks.tasks} pendingByTask={pendingByTask} loggedTaskIds={loggedTaskIds}
+            openingHoursEnabled={tasks.openingHoursEnabled}
+            onSave={tasks.saveTask} onReorder={tasks.reorder} onDelete={tasks.deleteTask} onSetProgress={tasks.setProgress}
+            onSetOpeningHours={tasks.setOpeningHours} onFillOpeningHours={tasks.fillProjectOpeningHours}
+            onClose={() => setTasksProjectId(null)} />
+        </div>
       )}
-      <ManualProjectList t={t} groups={manualGroups} projects={projects} onMerge={onMergeManual} />
+      <div id="admin-manual" className="admin-anchor">
+        <ManualProjectList t={t} groups={manualGroups} projects={projects} onMerge={onMergeManual} />
+      </div>
 
-      <EmployeeList t={t} users={visibleEmployeeUsers} currentId={currentProfile?.id} isLocked={(u: Profile) => Boolean(u.dev_access) && !isDeveloperEmail(u.email)}
-        onAddUser={onAddUser} onEditUser={onEditUser} onDeleteUser={onDeleteUser} onUpdateRole={onUpdateRole} />
+      <div id="admin-karyawan" className="admin-anchor">
+        <EmployeeList t={t} users={visibleEmployeeUsers} currentId={currentProfile?.id} isLocked={(u: Profile) => Boolean(u.dev_access) && !isDeveloperEmail(u.email)}
+          onAddUser={onAddUser} onEditUser={onEditUser} onDeleteUser={onDeleteUser} onUpdateRole={onUpdateRole} />
+      </div>
 
       {/* Admin tools */}
-      <div className="admin-section">
+      <div id="admin-pengaturan" className="admin-section admin-anchor">
         <div className="section-header">
           <h2 style={{ fontSize: 14, color: 'var(--muted)' }}>{t.adminSettings}</h2>
           <div className="section-actions">

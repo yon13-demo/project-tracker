@@ -58,3 +58,21 @@ export function clockWib(iso: string | null | undefined): string {
   if (!iso) return '—';
   return new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).replace('.', ':');
 }
+
+// Strip redundant leading project code (e.g. "2261001_TNS_Takasago" when code is "2261001") and tidy underscores.
+export function cleanProjectTitle(code: string | null | undefined, name: string): string {
+  const c = (code ?? '').trim();
+  let s = (name ?? '').trim();
+  if (c && s.toLowerCase().startsWith(c.toLowerCase())) {
+    const rest = s.slice(c.length).replace(/^[\s_\-–·:]+/, '').trim();
+    if (rest) s = rest;
+  }
+  return s.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function paginateItems<T>(items: T[], page: number, pageSize: number): { page: number; totalPages: number; slice: T[] } {
+  const size = Math.max(1, pageSize);
+  const totalPages = Math.max(1, Math.ceil(items.length / size));
+  const cur = ((page % totalPages) + totalPages) % totalPages;
+  return { page: cur, totalPages, slice: items.slice(cur * size, (cur + 1) * size) };
+}
