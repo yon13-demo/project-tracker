@@ -89,4 +89,17 @@ describe('detectSkidSplits (Opsi A sub-projects)', () => {
   it('returns nothing once both skid sub-projects already exist in Weave', () => {
     expect(detectSkidSplits(f, projects)).toEqual([]);
   });
+  it('skips a stale remembered L1 parent mapping once child skid sub-projects exist', () => {
+    const withSplit = [
+      { id: 'p-mtl', code: '2260301', name: 'LOreal Canada Montreal 2x20T', company: "L'Oreal Canada", parent_project_id: null },
+      { id: 'p-mtl1', code: '2260301-1', name: 'LOreal Canada Montreal 2x20T #1', company: "L'Oreal Canada", parent_project_id: 'p-mtl' },
+      { id: 'p-mtl2', code: '2260301-2', name: 'LOreal Canada Montreal 2x20T #2', company: "L'Oreal Canada", parent_project_id: 'p-mtl' },
+    ];
+    const staleMap = [{ project_id: 'p-mtl', code: '2260301', root_name: 'Loreal CAN Montreal_2x20T Skid', picks: {} }];
+    const m = matchProjects(f, withSplit, staleMap);
+    expect(m.map(x => [x.rootName, x.project?.code])).toEqual([
+      ['#1 Skid', '2260301-1'],
+      ['#2 Skid', '2260301-2'],
+    ]);
+  });
 });

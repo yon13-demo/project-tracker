@@ -182,7 +182,7 @@ const ALIASES: Record<string, number> = {
   iolistloadlist: 2, iolist: 2, loadlist: 2,
   itemlistautomationconfiguration: 3, itemlist: 3, automationconfiguration: 3,
   functionanalysis: 4, functionalanalysis: 4,
-  plcprogramming: 5, hmiprogramming: 6,
+  plcprogramming: 5, plcprogram: 5, hmiprogramming: 6, hmiprogram: 6,
   fat: 7, factoryacceptancetest: 7,
   testandcommissioning: 8, testcommissioning: 8,
 };
@@ -249,20 +249,21 @@ export function mapTypes(f: MsFile, root: number, team: Person[], picks: Record<
   const byUid = new Map(f.tasks.map(t => [t.uid, t]));
   const under = (t: MsTask, top: number) => { for (let p = t.parent; p != null; p = byUid.get(p)?.parent ?? null) if (p === top) return true; return false; };
   const inRoot = f.tasks.filter(t => under(t, root));
-  const design = inRoot.find(t => t.summary && /automation/i.test(t.name));
+  const designs = inRoot.filter(t => t.summary && /automation/i.test(t.name));
+  const inDesign = (t: MsTask) => !designs.length || designs.some(d => t.uid === d.uid || under(t, d.uid));
   const slotOf = new Map<number, number[]>();
   const how = new Map<number, MsTypeRow['how']>();
   const add = (uid: number, slots: number[], h: MsTypeRow['how']) => {
     slotOf.set(uid, [...new Set([...(slotOf.get(uid) ?? []), ...slots])]);
     for (const s of slots) if (!how.has(s) || how.get(s) === 'template') how.set(s, h);
   };
-  // 1. a planner's pick for a type wins; 2. Text1; 3. the 8 names (inside the automation design summary when there is one)
+  // 1. a planner's pick for a type wins; 2. Text1; 3. the 8 names (inside any automation design/programming summary when present)
   const picked = new Set(Object.keys(picks).map(Number).filter(s => (picks[s] ?? []).length));
   for (const s of picked) for (const uid of picks[s]) if (byUid.has(uid)) add(uid, [s], 'pick');
   for (const t of inRoot) {
     if (t.parent != null && [...slotOf.keys()].some(u => under(t, u))) continue;          // detail of a type
     const listed = slotsOfText1(t.text1).filter(s => !picked.has(s));
-    const s = listed.length ? listed : (!design || t.uid === design.uid || under(t, design.uid)) && ALIASES[key(t.name)] && !picked.has(ALIASES[key(t.name)]) ? [ALIASES[key(t.name)]] : [];
+    const s = listed.length ? listed : inDesign(t) && ALIASES[key(t.name)] && !picked.has(ALIASES[key(t.name)]) ? [ALIASES[key(t.name)]] : [];
     if (s.length) add(t.uid, s, listed.length ? 'text1' : 'name');
   }
   // 4. the template's names, for the types still missing

@@ -94,29 +94,36 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
     if (!file) return;
     setBusy(true); setMsg(null);
     const created: string[] = [];
+    let relinked = 0;
     for (const sk of s.skids) {
       if (sk.exists) continue;
-      const { error } = await supabase.rpc('ph_create_subproject', { p_parent: s.parent.id, p_code: sk.code, p_name: sk.name });
+      const { data, error } = await supabase.rpc('ph_create_subproject', { p_parent: s.parent.id, p_code: sk.code, p_name: sk.name });
       if (error) {
         setBusy(false);
         setMsg({
           kind: 'error',
           text: /ph_create_subproject|schema cache|does not exist/i.test(error.message)
-            ? 'Jalankan migrasi supabase/schema-v30-project-skids.sql dulu di Supabase SQL Editor untuk fitur sub-proyek skid.'
+            ? 'Jalankan migrasi supabase/schema-v30-project-skids.sql & schema-v32-skid-relink.sql dulu di Supabase SQL Editor untuk fitur sub-proyek skid.'
             : error.message,
         });
         return;
       }
+      relinked += Number((data as { relinked?: number } | null)?.relinked ?? 0);
       created.push(`${sk.code} · ${sk.name}`);
     }
     const fresh = await loadProjects();
-    const matched = matchProjects(file.ms, fresh, maps);
+    const { data: freshMaps } = await supabase.rpc('ph_mpp_maps');
+    const nextMaps = Array.isArray(freshMaps) ? freshMaps as MppMap[] : maps;
+    if (Array.isArray(freshMaps)) setMaps(nextMaps);
+    const matched = matchProjects(file.ms, fresh, nextMaps);
+    setPlans({});
     setRows(matched.map((m, i) => ({
       key: i + 1, root: m.root, projectId: m.project?.id ?? '', how: m.how,
-      picks: Object.fromEntries(Object.entries(maps.find(x => x.project_id === m.project?.id)?.picks ?? {}).map(([k, v]) => [Number(k), v])),
+      picks: Object.fromEntries(Object.entries(nextMaps.find(x => x.project_id === m.project?.id)?.picks ?? {}).map(([k, v]) => [Number(k), v])),
     })));
     setBusy(false);
-    setMsg({ kind: 'ok', text: `Sub-proyek dibuat di bawah ${s.parent.code}: ${created.join(', ')}. Masing-masing skid sudah dicocokkan — lanjutkan "Ambil ke Weave" untuk tiap skid.` });
+    const relinkNote = relinked > 0 ? ` ${relinked} tautan sheet Project Hours otomatis dipindah ke skid masing-masing.` : '';
+    setMsg({ kind: 'ok', text: `Sub-proyek dibuat di bawah ${s.parent.code}: ${created.join(', ')}.${relinkNote} Masing-masing skid sudah dicocokkan — lanjutkan "Ambil ke Weave" untuk sinkronisasi jadwal & jam dari MS Project.` });
   }
 
   // ── Ke MS Project
