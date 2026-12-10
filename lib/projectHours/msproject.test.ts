@@ -111,6 +111,37 @@ describe('mapTypes', () => {
     expect(m.links).toEqual([{ from: 1, to: 4, type: 'FS', lag: 0 }]);     // the link inside type 1 is not a type link
     expect(m.baseline).toBeNull();
   });
+  it('Montreal two-skid XML: maps PLC Program & HMI Program inside sibling Automation Programming summary and ignores Process Item List', () => {
+    const skidXml = `<Project xmlns="http://schemas.microsoft.com/project"><Tasks>
+${task({ UID: 14, Name: 'Loreal CAN Montreal_2x20T Skid', OutlineLevel: 1, Summary: 1 })}
+${task({ UID: 1098, Name: '#1 Skid', OutlineLevel: 2, Summary: 1 })}
+${task({ UID: 17, Name: 'Detail Design', OutlineLevel: 3, Summary: 1 })}
+${task({ UID: 138, Name: 'Process Engineering', OutlineLevel: 4, Summary: 1 })}
+${task({ UID: 684, Name: 'Item List', OutlineLevel: 5, Summary: 0, Start: '2026-08-21T08:00:00', Finish: '2026-08-21T17:00:00' })}
+${task({ UID: 20, Name: 'Electrical and Automation Engineering Design', OutlineLevel: 4, Summary: 1 })}
+${task({ UID: 693, Name: 'Panel Arrangment', OutlineLevel: 5, Summary: 0, Start: '2026-08-21T08:00:00', Finish: '2026-08-27T17:00:00', PercentComplete: 100 })}
+${task({ UID: 692, Name: 'Wiring Diagram', OutlineLevel: 5, Summary: 0, Start: '2026-08-28T08:00:00', Finish: '2026-09-24T17:00:00', PercentComplete: 100 })}
+${task({ UID: 696, Name: 'IO list', OutlineLevel: 5, Summary: 0, Start: '2026-09-25T08:00:00', Finish: '2026-10-01T17:00:00', PercentComplete: 100 })}
+${task({ UID: 697, Name: 'Item List', OutlineLevel: 5, Summary: 0, Start: '2026-10-02T08:00:00', Finish: '2026-10-08T17:00:00', PercentComplete: 100 })}
+${task({ UID: 698, Name: 'Load list', OutlineLevel: 5, Summary: 0, Start: '2026-10-09T08:00:00', Finish: '2026-10-15T17:00:00', PercentComplete: 100 })}
+${task({ UID: 694, Name: 'Automation Configuration', OutlineLevel: 5, Summary: 0, Start: '2026-10-16T08:00:00', Finish: '2026-10-22T17:00:00', PercentComplete: 100 })}
+${task({ UID: 699, Name: 'Functional Analysis', OutlineLevel: 5, Summary: 0, Start: '2026-12-02T08:00:00', Finish: '2026-12-24T17:00:00', Work: 'PT184H0M0S' })}
+${task({ UID: 671, Name: 'Automation Programming', OutlineLevel: 4, Summary: 1, Start: '2027-01-26T08:00:00', Finish: '2027-04-25T17:00:00', Work: 'PT784H0M0S' })}
+${task({ UID: 1218, Name: 'HMI Program', OutlineLevel: 5, Summary: 0, Start: '2027-01-26T08:00:00', Finish: '2027-03-08T17:00:00', Work: 'PT336H0M0S' })}
+${task({ UID: 1217, Name: 'PLC Program', OutlineLevel: 5, Summary: 0, Start: '2027-03-01T08:00:00', Finish: '2027-04-25T17:00:00', Work: 'PT448H0M0S' })}
+${task({ UID: 1092, Name: 'Pre FAT (Internal Boccard)', OutlineLevel: 4, Summary: 0, Start: '2027-04-11T08:00:00', Finish: '2027-04-25T17:00:00' })}
+${task({ UID: 996, Name: 'FAT Static in Jakarta', OutlineLevel: 4, Summary: 0, Start: '2027-04-25T08:00:00', Finish: '2027-05-02T17:00:00' })}
+${task({ UID: 538, Name: 'Commissioining', OutlineLevel: 3, Summary: 1, Start: '2027-09-22T08:00:00', Finish: '2027-10-17T17:00:00', Work: 'PT472H0M0S' })}
+</Tasks></Project>`;
+    const m = mapTypes(readMsProject(skidXml, 'master.xml'), 1098, team);
+    expect(m.missing).toEqual([]);
+    expect(slot(m.types, 3)).toMatchObject({ tasks: [697, 694], start: '2026-10-02', finish: '2026-10-22' });
+    expect(slot(m.types, 4)).toMatchObject({ tasks: [699], hours: 184 });
+    expect(slot(m.types, 5)).toMatchObject({ tasks: [1217], hours: 448, start: '2027-03-01', finish: '2027-04-25', how: 'name', shared: [] });
+    expect(slot(m.types, 6)).toMatchObject({ tasks: [1218], hours: 336, start: '2027-01-26', finish: '2027-03-08', how: 'name', shared: [] });
+    expect(slot(m.types, 7)).toMatchObject({ tasks: [996], start: '2027-04-25', finish: '2027-05-02' });
+    expect(slot(m.types, 8)).toMatchObject({ tasks: [538], hours: 472, start: '2027-09-22', finish: '2027-10-17' });
+  });
 });
 
 describe('compareWithPlan', () => {

@@ -47,10 +47,14 @@ export function matchProjects(f: MsFile, projects: WeaveProject[], maps: MppMap[
     const hit = c ? projects.find(x => !used.has(x.id) && codeHit(x.code, c) && shared(p.name, x) > 0) : undefined;
     if (hit) take(p.uid, p.name, hit, 'kode');
   }
+  const parentHasChildren = (id: string) => projects.some(c => c.parent_project_id === id);
+  const partHasNumberedSubs = (uid: number) => parts.some(q => q.outline > 1 && /#\s*\d+/.test(q.name) && fullName(q.uid).startsWith(`${fullName(uid)} `));
   for (const p of parts) {
     if (out.some(m => m.root === p.uid)) continue;
     const m = maps.find(x => sameName(x.root_name, p.name));
     const hit = m ? projects.find(x => x.id === m.project_id && !used.has(x.id)) : undefined;
+    // If a combined L1 parent was split into skid sub-projects in Weave, skip its stale remembered mapping so #1/#2 match instead
+    if (hit && p.outline === 1 && parentHasChildren(hit.id) && partHasNumberedSubs(p.uid)) continue;
     if (hit) take(p.uid, p.name, hit, 'diingat');
   }
   // numbered parts ("#1 Skid") to the Weave project with the same number and a word of the name above them
@@ -68,7 +72,7 @@ export function matchProjects(f: MsFile, projects: WeaveProject[], maps: MppMap[
     const w = words(p.name);
     let best: WeaveProject | undefined, score = 0;
     for (const x of projects) {
-      if (used.has(x.id)) continue;
+      if (used.has(x.id) || parentHasChildren(x.id)) continue;
       const s = [...words(`${x.name} ${x.company ?? ''}`)].filter(k => w.has(k)).length;
       if (s > score) { best = x; score = s; }
     }
