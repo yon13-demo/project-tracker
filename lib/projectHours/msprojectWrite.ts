@@ -18,6 +18,7 @@
 // the Weave columns, and the preview says so.
 // MSPDI is strict about the order of elements, so new elements go in MS Project's own order (taken from its files).
 import { type MsFile, type MsTask } from './msproject';
+import { type PhDiscipline } from './discipline';
 import { isWorkday } from './rencanaLoad';
 
 export type WeaveType = { slot: number; start: string | null; finish: string | null; hours: number;
@@ -25,7 +26,7 @@ export type WeaveType = { slot: number; start: string | null; finish: string | n
 export type WriteProject = { label: string; root: number; tasksBySlot: Record<number, number[]>; weave: WeaveType[] };
 // wpw / holidays: only for a file without a calendar; otherwise the file's own calendar counts the working days.
 export type WriteOptions = { dates: boolean; deadline: boolean; people: boolean; progress: boolean; tag: boolean; columns?: boolean;
-  wpw: number; holidays: Set<string>; automation: string[] };   // automation: every Automation person's names (their assignments are Weave's)
+  wpw: number; holidays: Set<string>; automation: string[]; discipline?: PhDiscipline };   // automation: every person's names of this discipline (their assignments are Weave's)
 export type WriteChange = { project: string; slots: number[]; uid: number; task: string; field: string; from: string; to: string };
 
 const TASK_ORDER = ['UID', 'GUID', 'ID', 'Name', 'Active', 'Manual', 'Type', 'IsNull', 'CreateDate', 'Contact', 'WBS', 'OutlineNumber', 'OutlineLevel',
@@ -41,10 +42,12 @@ const TASK_ORDER = ['UID', 'GUID', 'ID', 'Name', 'Active', 'Manual', 'Type', 'Is
 const NESTED = ['PredecessorLink', 'IsPublished', 'StatusManager', 'CommitmentStart', 'CommitmentFinish', 'CommitmentType', 'Baseline',
   'ExtendedAttribute', 'OutlineCode', 'TimephasedData'];
 const TEXT1 = '188743731';
+const TEXT2 = '188743732';
 // MS Project's field ids (FieldNameToFieldConstant) and the names the columns get
 const COLS = { start: '188743970', finish: '188743971', pic: '188743750', hours: '188743986' };
 const DEFS = [
-  { id: TEXT1, name: 'Text1', alias: 'Weave Tipe' }, { id: COLS.start, name: 'Start10', alias: 'Weave Mulai' },
+  { id: TEXT1, name: 'Text1', alias: 'Weave Tipe' }, { id: TEXT2, name: 'Text2', alias: 'Weave Process' },
+  { id: COLS.start, name: 'Start10', alias: 'Weave Mulai' },
   { id: COLS.finish, name: 'Finish10', alias: 'Weave Selesai' }, { id: COLS.pic, name: 'Text10', alias: 'Weave PIC' },
   { id: COLS.hours, name: 'Number10', alias: 'Weave Jam' },
 ];
@@ -217,7 +220,11 @@ export function writeMsProject(xml: string, f: MsFile, projects: WriteProject[],
     }
     if (tp.deadline && tp.deadline !== t.deadline) { nb = setField(nb, 'Deadline', `${tp.deadline}T${ft}`); note('tenggat', t.deadline ?? '', tp.deadline); }
     if (tp.percent != null && tp.percent !== Math.round(t.percent)) { nb = setField(nb, 'PercentComplete', String(tp.percent)); note('% selesai', `${Math.round(t.percent)}%`, `${tp.percent}%`); }
-    if (tp.tag != null && tp.tag !== t.text1) { nb = setText1(nb, tp.tag); note('Weave Tipe', t.text1, tp.tag); }
+    const isProc = o.discipline === 'process';
+    const tagId = isProc ? TEXT2 : TEXT1;
+    const tagLabel = isProc ? 'Weave Process' : 'Weave Tipe';
+    const prevTag = isProc ? (t.text2 ?? '') : t.text1;
+    if (tp.tag != null && tp.tag !== prevTag) { nb = setAttr(nb, tagId, tp.tag); note(tagLabel, prevTag, tp.tag); }
     if (tp.cols) {
       if (tp.cols.start) nb = setAttr(nb, COLS.start, `${tp.cols.start}T${st}`);
       if (tp.cols.finish) nb = setAttr(nb, COLS.finish, `${tp.cols.finish}T${ft}`);

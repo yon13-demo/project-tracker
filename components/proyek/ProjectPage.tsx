@@ -6,9 +6,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CalendarRange, RefreshCw } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { PH_DISCIPLINES, withDivisionParam, type PhDiscipline } from '@/lib/projectHours/discipline';
 import { fmtDate, fmtH, fmtNum, fmtPctF } from '@/lib/projectHours/explorer';
 import {
-  DISCIPLINE_LABEL, SIGNAL_LABEL, TYPE_SHORT, otherRows, projectSummary, rolledHours, taskStatus, timelineScale, typeRows, weekGrid,
+  DISCIPLINE_LABEL, SIGNAL_LABEL, typeShortOf, otherRows, projectSummary, rolledHours, taskStatus, timelineScale, typeRows, weekGrid,
   type PpData, type PpTask,
 } from '@/lib/projectHours/project';
 import { Bar, Ring, Status } from './ui';
@@ -17,37 +18,40 @@ import { MppImport } from './MppImport';
 const pct = (f: number | null | undefined) => (f == null ? '–' : `${Math.round(f * 100)}%`);
 const range = (a: string | null, b: string | null) => (a || b ? `${a ? fmtDate(a) : '…'} – ${b ? fmtDate(b) : '…'}` : '–');
 
-export function ProjectPage({ code, canPlan = false }: { code: string; canPlan?: boolean }) {
+export function ProjectPage({ code, canPlan = false, division = 'electrical_automation' }: { code: string; canPlan?: boolean; division?: PhDiscipline }) {
   const [data, setData] = useState<PpData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     setBusy(true); setError(null);
-    const { data: d, error: e } = await supabase.rpc('ph_project', { p_code: code });
+    const args: Record<string, string> = { p_code: code };
+    if (division !== 'electrical_automation') args.p_discipline = division;
+    const { data: d, error: e } = await supabase.rpc('ph_project', args);
     setBusy(false);
     if (e) {
       return setError(e.code === 'P0002' ? `Proyek ${code} tidak ada di Weave.`
-        : /ph_project|function|schema cache/i.test(e.message) ? 'Halaman proyek butuh schema v19 di database Weave (supabase/schema-v19-project-page.sql).'
+        : /ph_project|function|schema cache/i.test(e.message) ? 'Halaman proyek butuh schema v19/v33 di database Weave.'
         : e.message);
     }
     setData(d as PpData);
-  }, [code]);
+  }, [code, division]);
   useEffect(() => { load(); }, [load]);
 
-  if (error) return <div className="ph-note error" role="alert">{error} <a href="/proyek?tab=proyek">Kembali ke daftar proyek</a></div>;
+  if (error) return <div className="ph-note error" role="alert">{error} <a href={withDivisionParam('/proyek?tab=proyek', division)}>Kembali ke daftar proyek</a></div>;
   if (!data) return <div className="ph-grid ph-g4">{[0, 1, 2, 3].map(i => <div key={i} className="ph-skeleton" />)}</div>;
-  return <Loaded d={data} busy={busy} reload={load} canPlan={canPlan} />;
+  return <Loaded d={data} busy={busy} reload={load} canPlan={canPlan} division={division} />;
 }
 
-function Loaded({ d, busy, reload, canPlan }: { d: PpData; busy: boolean; reload: () => void; canPlan: boolean }) {
+function Loaded({ d, busy, reload, canPlan, division }: { d: PpData; busy: boolean; reload: () => void; canPlan: boolean; division: PhDiscipline }) {
   const s = useMemo(() => projectSummary(d), [d]);
   const hours = useMemo(() => rolledHours(d.tasks), [d.tasks]);
   const types = typeRows(d.tasks), others = otherRows(d.tasks);
   const status = !d.project.active ? 'Nonaktif' : s.progress != null && s.progress >= 1 ? 'Selesai' : s.late ? 'Terlambat' : 'Aktif';
   const used = s.allocated > 0 ? s.used / s.allocated : null;
+  const divLabel = PH_DISCIPLINES[division].shortLabel;
   return (
     <div className="ph-pp">
-      <a className="ph-back" href="/proyek?tab=proyek"><ArrowLeft size={15} />Semua proyek</a>
+      <a className="ph-back" href={withDivisionParam('/proyek?tab=proyek', division)}><ArrowLeft size={15} />Semua proyek ({divLabel})</a>
       <header className="ph-head">
         <div style={{ minWidth: 0 }}>
           <span className="ph-code">{[d.project.code, d.project.client].filter(Boolean).join(' · ')}</span>
@@ -93,13 +97,13 @@ function Loaded({ d, busy, reload, canPlan }: { d: PpData; busy: boolean; reload
           <div className="ph-table-wrap">
             <table className="ph-table ph-pp-types">
               <thead><tr><th>Tipe</th><th>Status</th><th className="r">Progress</th><th>PIC</th><th>Plan</th><th>Baseline selesai</th><th className="r">Jam</th></tr></thead>
-              <tbody>{types.map(t => <TypeRow key={t.id} t={t} today={d.today} hours={hours.get(t.id) ?? 0} />)}</tbody>
+              <tbody>{types.map(t => <TypeRow key={t.id} t={t} today={d.today} hours={hours.get(t.id) ?? 0} division={division} />)}</tbody>
             </table>
           </div>
-        ) : <p className="ph-muted">Proyek ini belum punya 8 tipe pekerjaan Automation.</p>}
+        ) : <p className="ph-muted">Proyek ini belum punya plan 8 tipe pekerjaan {divLabel}.</p>}
       </section>
 
-      <MppImport d={d} canPlan={canPlan} reload={reload} />
+      <MppImport d={d} canPlan={canPlan} reload={reload} division={division} />
 
       <Timeline d={d} tasks={[...types, ...others.map(o => o.task).filter(t => t.plan_start || t.plan_finish)]} />
 
@@ -125,7 +129,7 @@ function Loaded({ d, busy, reload, canPlan }: { d: PpData; busy: boolean; reload
       )}
 
       <People d={d} />
-      <Changes d={d} />
+      <Changes d={d} division={division} />
     </div>
   );
 }
@@ -135,12 +139,12 @@ function StatusOf({ t, today }: { t: PpTask; today: string }) {
   return <Status value={st === 'Terlambat' ? 'Kritis' : st === 'Belum mulai' ? 'Belum Mulai' : st} label={st} />;
 }
 
-function TypeRow({ t, today, hours }: { t: PpTask; today: string; hours: number }) {
+function TypeRow({ t, today, hours, division, shortNames }: { t: PpTask; today: string; hours: number; division: PhDiscipline; shortNames?: string[] }) {
   const pics = t.pics.length ? t.pics.join(', ') : t.last_pic;
   const over = t.allocated ? hours / t.allocated : null;
   return (
     <tr>
-      <td><strong>{t.name}</strong><div className="ph-muted" style={{ fontSize: 12 }}>{TYPE_SHORT[(t.type_slot ?? 1) - 1]}{t.signals.map(k => <span key={k} className="ph-pp-signal">{SIGNAL_LABEL[k] ?? k}</span>)}</div></td>
+      <td><strong>{t.name}</strong><div className="ph-muted" style={{ fontSize: 12 }}>{typeShortOf(t.type_slot ?? 1, division, shortNames)}{t.signals.map(k => <span key={k} className="ph-pp-signal">{SIGNAL_LABEL[k] ?? k}</span>)}</div></td>
       <td><StatusOf t={t} today={today} /></td>
       <td className="r">{pct(t.progress)}{t.pending != null && <div className="ph-muted" style={{ fontSize: 12 }} title="Menunggu persetujuan">→ {pct(t.pending)} menunggu</div>}</td>
       <td>{pics || <span className="ph-muted">–</span>}{!t.pics.length && t.last_pic && <div className="ph-muted" style={{ fontSize: 12 }}>terakhir mencatat</div>}</td>
@@ -220,8 +224,8 @@ function People({ d }: { d: PpData }) {
 const FIELD: Record<string, string> = { start_date: 'mulai', finish_date: 'selesai', allocated_hours: 'jam alokasi', people: 'PIC', duration_days: 'durasi', constraint: 'constraint', link: 'link' };
 const REASON: Record<string, string> = { seed: 'awal', edit: 'diubah', mpp_sync: 'dari MPP', undo: 'dibatalkan' };
 
-function Changes({ d }: { d: PpData }) {
-  const name = new Map(d.tasks.map(t => [t.id, t.type_slot ? TYPE_SHORT[t.type_slot - 1] : t.name]));
+function Changes({ d, division }: { d: PpData; division: PhDiscipline }) {
+  const name = new Map(d.tasks.map(t => [t.id, t.type_slot ? typeShortOf(t.type_slot, division, d.discipline?.short_names) : t.name]));
   const shown = (v: unknown) => (v == null ? '–' : typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) ? fmtDate(v) : typeof v === 'object' ? '…' : String(v));
   return (
     <section className="ph-card">

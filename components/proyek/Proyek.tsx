@@ -5,6 +5,7 @@
 import { useMemo, useState } from 'react';
 import { Download, Flag, Upload } from 'lucide-react';
 import { addDays, earnedByWeek, fmtDate, fmtH, fmtIdx, fmtNum, fmtPctF, hoursGapNote, planFinish, sortProjects, stage, urgencyRank, weeksBack, type PhData, type PhLogEntry, type PhProject, type SortKey, mppOf, projectMpp } from '@/lib/projectHours/explorer';
+import { withDivisionParam, type PhDiscipline } from '@/lib/projectHours/discipline';
 import { Avatars, Bar, Dots, Drawer, Ring, Status } from './ui';
 import { LineChart } from './charts';
 import { downloadXlsx } from './exportXlsx';
@@ -101,6 +102,8 @@ export function ProjectCard({ p, hero, onOpen }: { p: PhProject; hero?: boolean;
 
 export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData; onClose: () => void }) {
   const [showAllLog, setShowAllLog] = useState(false);
+  const div: PhDiscipline = data.discipline?.key === 'process' ? 'process' : 'electrical_automation';
+  const lastStageShort = data.discipline?.short_names?.[7] ?? (div === 'process' ? 'Comm & Val' : 'T&C');
   const s = stage(p);
   const fin = planFinish(p);
   const pm = projectMpp(p.types);   // v28: the weekly meeting's % next to Log Harian
@@ -120,7 +123,7 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
           <h2 className="ph-title" style={{ fontSize: 30 }}>{p.name}</h2>
         </div>
         <div className="ph-head-actions">
-          {p.code && <a className="ph-btn ph-btn-sm" href={`/proyek/${encodeURIComponent(p.code)}`}>Halaman proyek</a>}
+          {p.code && <a className="ph-btn ph-btn-sm" href={withDivisionParam(`/proyek/${encodeURIComponent(p.code)}`, div)}>Halaman proyek</a>}
           <Status value={p.health} />
         </div>
       </div>
@@ -131,7 +134,7 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
         <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Jam tercatat (Actual)</div><div style={{ fontSize: 24, fontWeight: 600 }} className="ph-num">{fmtH(p.actual)}</div>
           <div className="ph-muted" style={{ fontSize: 12 }}>{fmtPctF(p.pct_used)} dari {fmtH(p.allocated)} · {log.length} entri</div></div>
         <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Allocated</div><div style={{ fontSize: 24, fontWeight: 600 }} className="ph-num">{fmtH(p.allocated)}</div></div>
-        <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Plan finish (T&C)</div><div style={{ fontSize: 24, fontWeight: 600, color: fin.late ? 'var(--ph-red)' : undefined }}>{fin.text}</div></div>
+        <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Plan finish ({lastStageShort})</div><div style={{ fontSize: 24, fontWeight: 600, color: fin.late ? 'var(--ph-red)' : undefined }}>{fin.text}</div></div>
       </div>
       <section className="ph-card">
         <div className="ph-card-title">{s.label}{s.current && <span className="ph-muted" style={{ fontWeight: 500, fontSize: 13 }}>{s.current.name}</span>}</div>
@@ -163,7 +166,9 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
             <thead><tr><th>Tipe</th><th className="r">Alloc</th><th className="r">Actual</th><th>Status</th><th>Quota</th><th>Plan</th><th>Actual</th><th className="r">Indeks</th></tr></thead>
             <tbody>{p.types.map(t => (
               <tr key={t.slot}>
-                <td><strong>{t.name}</strong>{t.pic_last && <div className="ph-muted" style={{ fontSize: 12 }}>PIC {t.pic_last}</div>}</td>
+                <td><strong>{t.name}</strong>
+                  {(t.sub_total ?? 0) > 0 && <div className="ph-muted" style={{ fontSize: 12 }}>{t.sub_done ?? 0}/{t.sub_total} sub-tugas selesai</div>}
+                  {t.pic_last && <div className="ph-muted" style={{ fontSize: 12 }}>PIC {t.pic_last}</div>}</td>
                 <td className="r">{fmtNum(t.allocated)}</td><td className="r">{fmtNum(t.actual)}</td>
                 <td><Status value={t.status} /></td>
                 <td>{t.quota_alert === '-' ? '–' : <Status value={t.quota_alert} />}</td>

@@ -172,3 +172,15 @@ describe('writeMsProject: a manually scheduled summary holds its tasks', () => {
     expect(notes.some(n => /Panel Arrangement & Wiring Diagram: di MS Project ada di bawah "2260801_Henkel_ Ims ts ap small mixer" yang dijadwalkan manual mulai 2026-09-10/.test(n))).toBe(true);
   });
 });
+
+describe('writeMsProject: Process division writes Text2 ("Weave Process") without touching Text1', () => {
+  it('tags mapped Process tasks into FieldID 188743732 (Text2) with alias "Weave Process"', () => {
+    const res = writeMsProject(XML, f, [{ label: 'Henkel', root: 1, tasksBySlot: { 1: [11] }, weave: [
+      { slot: 1, start: '2026-09-08', finish: '2026-09-23', hours: 80, people: [], deadline: null, progress: 0.5 },
+    ] }], { ...opts, discipline: 'process', people: false });
+    const t11 = /<Task><UID>11<\/UID>[\s\S]*?<\/Task>/.exec(res.xml)![0];
+    expect(t11).toContain('<FieldID>188743732</FieldID><Value>1</Value>');
+    expect(t11).not.toContain('<FieldID>188743731</FieldID>');
+    expect(res.xml).toContain('<Alias>Weave Process</Alias>');
+  });
+});

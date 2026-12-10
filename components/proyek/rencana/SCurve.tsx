@@ -9,12 +9,13 @@
 // alone: a legend, direct labels at the line ends, a dashed plan line, and a table view.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { type PhDiscipline } from '@/lib/projectHours/discipline';
 import { fmtDate } from '@/lib/projectHours/explorer';
 import { plannedCurve, weekOf, weeksBetween } from '@/lib/projectHours/rencanaLoad';
 
 type Item = { start: string; finish: string; alloc: number };
 type Curve = { today: string; alloc: number; weeks: { week: string; logged: number; earned: number }[] };
-type Props = { projectId: string; projectName: string; items: Item[]; wpw: number; holidays: Set<string>; today: string };
+type Props = { projectId: string; projectName: string; items: Item[]; wpw: number; holidays: Set<string>; today: string; division?: PhDiscipline };
 const nf = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 const MONTH = new Intl.DateTimeFormat('id-ID', { month: 'short', year: '2-digit' });
@@ -30,7 +31,7 @@ function niceMax(v: number) {
   return ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => n <= k) ?? 10) * p;
 }
 
-export default function SCurve({ projectId, projectName, items, wpw, holidays, today }: Props) {
+export default function SCurve({ projectId, projectName, items, wpw, holidays, today, division = 'electrical_automation' }: Props) {
   const [curve, setCurve] = useState<Curve | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [table, setTable] = useState(false);
@@ -40,13 +41,15 @@ export default function SCurve({ projectId, projectName, items, wpw, holidays, t
   useEffect(() => {
     let off = false;
     setCurve(null); setErr(null);
-    supabase.rpc('ph_curve', { p_project: projectId }).then(({ data, error }) => {
+    const args: Record<string, string> = { p_project: projectId };
+    if (division !== 'electrical_automation') args.p_discipline = division;
+    supabase.rpc('ph_curve', args).then(({ data, error }) => {
       if (off) return;
       if (error) setErr(/ph_curve|function/i.test(error.message) ? 'Kurva S perlu migration v21 di Supabase.' : error.message);
       else setCurve(data as Curve);
     });
     return () => { off = true; };
-  }, [projectId]);
+  }, [projectId, division]);
   useEffect(() => {
     const el = box.current;
     if (!el) return;

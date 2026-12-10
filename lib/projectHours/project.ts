@@ -2,6 +2,8 @@
 // works out from it. One progress formula, the Project Hours one: each work type's approved progress × its allocated
 // hours, over the allocated hours of the 8 types (the TV and the Explorer give the same figure; ph-v19.sql checks it).
 
+import { PH_DISCIPLINES, type PhDiscipline } from './discipline';
+
 export type PpTask = {
   id: string; parent_id: string | null; discipline: string; wbs: string; name: string; sort_order: number;
   progress: number; type_slot: number | null; mode: string | null; constraint: string | null; constraint_date: string | null;
@@ -14,6 +16,7 @@ export type PpTask = {
 export type PpPerson = { name: string; hours: number; last_log: string | null; weeks: { week: string; hours: number }[] };
 export type PpChange = { at: string; by: string | null; task_id: string | null; field: string; old: unknown; new: unknown; reason: string };
 export type PpData = {
+  discipline?: { key: PhDiscipline; label: string; short_label: string; task_names?: string[]; short_names?: string[] };
   today: string;
   project: { id: string; code: string; name: string; client: string; description: string; active: boolean };
   plan: { version: number; seeded_at: string; updated_at: string; proposal_upload: number | null; baseline_at: string | null } | null;
@@ -23,7 +26,10 @@ export type PpData = {
 export type PpStatus = 'Selesai' | 'Terlambat' | 'Berjalan' | 'Belum mulai';
 
 // Short names of the 8 work types, by slot (the TV card's "Dari PLC 80%, HMI 80% …").
-export const TYPE_SHORT = ['Panel', 'IO List', 'Item List', 'FA', 'PLC', 'HMI', 'FAT', 'T&C'];
+export const TYPE_SHORT = [...PH_DISCIPLINES.electrical_automation.shortTypes];
+export function typeShortOf(slot: number, discipline: PhDiscipline = 'electrical_automation', custom?: string[]): string {
+  return custom?.[slot - 1] ?? PH_DISCIPLINES[discipline].shortTypes[slot - 1] ?? `Tipe ${slot}`;
+}
 export const SIGNAL_LABEL: Record<string, string> = { blocker: 'Blocker', menunggu_klien: 'Menunggu klien', keputusan: 'Menunggu keputusan', material: 'Material', sdm: 'SDM' };
 export const DISCIPLINE_LABEL: Record<string, string> = {
   electrical_automation: 'Electrical & Automation', process: 'Process', mechanical: 'Mechanical', procurement: 'Procurement',
@@ -78,6 +84,8 @@ export type PpSummary = {
 };
 export function projectSummary(d: PpData): PpSummary {
   const ty = typeRows(d.tasks), h = rolledHours(d.tasks);
+  const disc: PhDiscipline = d.discipline?.key === 'process' ? 'process' : 'electrical_automation';
+  const shortNames = d.discipline?.short_names;
   const allocated = ty.reduce((s, t) => s + num(t.allocated), 0);
   const earnedOf = (t: PpTask) => num(t.allocated) * (done(t) ? 1 : num(t.progress));
   const earned = ty.reduce((s, t) => s + earnedOf(t), 0);
@@ -86,7 +94,7 @@ export function projectSummary(d: PpData): PpSummary {
   return {
     allocated, earned, used: ty.reduce((s, t) => s + (h.get(t.id) ?? 0), 0),
     progress: allocated > 0 ? earned / allocated : null,
-    from: ty.filter(t => earnedOf(t) > 0).map(t => ({ slot: t.type_slot!, short: TYPE_SHORT[t.type_slot! - 1] ?? t.name, progress: done(t) ? 1 : num(t.progress), earned: earnedOf(t) }))
+    from: ty.filter(t => earnedOf(t) > 0).map(t => ({ slot: t.type_slot!, short: typeShortOf(t.type_slot!, disc, shortNames) || t.name, progress: done(t) ? 1 : num(t.progress), earned: earnedOf(t) }))
       .sort((a, b) => b.earned - a.earned || a.slot - b.slot),
     planStart: starts[0] ?? null, planFinish: finishes[finishes.length - 1] ?? null, baseFinish: bases[bases.length - 1] ?? null,
     late: ty.filter(t => taskStatus(t, d.today) === 'Terlambat').length,
