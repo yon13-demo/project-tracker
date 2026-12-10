@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readMsProject } from './msproject';
-import { differs, fileParts, matchProjects, outName, weaveTypes } from './mppSync';
+import { detectSkidSplits, differs, fileParts, matchProjects, outName, weaveTypes } from './mppSync';
 
 const task = (o: Record<string, string | number>) => `<Task>${Object.entries(o).map(([k, v]) => `<${k}>${v}</${k}>`).join('')}</Task>`;
 // A master schedule: Henkel with its number, L'Oréal Montreal without (two skids), Egypt without.
@@ -69,5 +69,24 @@ describe('differs and outName', () => {
   });
   it('the download never overwrites the PM\'s own file', () => {
     expect(outName('Proj Sch Henkel_R1.xml', '2026-12-08')).toBe('Proj Sch Henkel_R1_Weave_20261208.xml');
+  });
+});
+
+describe('detectSkidSplits (Opsi A sub-projects)', () => {
+  it('detects missing #1/#2 skid sub-projects under one parent Weave project', () => {
+    const oneParent = [
+      { id: 'p-henkel', code: '2260801', name: 'Henkel_ Ims ts ap small mixer', company: 'PT. Henkel Indonesia' },
+      { id: 'p-mtl', code: '2260301', name: 'Montreal', company: 'Boccard Life Sciences, Inc' },
+    ];
+    const splits = detectSkidSplits(f, oneParent);
+    expect(splits).toHaveLength(1);
+    expect(splits[0].parent.code).toBe('2260301');
+    expect(splits[0].skids.map(s => ({ code: s.code, name: s.name, exists: s.exists }))).toEqual([
+      { code: '2260301-1', name: 'Montreal #1', exists: false },
+      { code: '2260301-2', name: 'Montreal #2', exists: false },
+    ]);
+  });
+  it('returns nothing once both skid sub-projects already exist in Weave', () => {
+    expect(detectSkidSplits(f, projects)).toEqual([]);
   });
 });

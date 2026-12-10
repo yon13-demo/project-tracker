@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { filterPeople, filterProjects, isAdminLike, matchesQuery, projectRow, projectWork } from './adminLists';
+import { filterPeople, filterProjects, isAdminLike, matchesQuery, orderProjectsTree, projectRow, projectWork } from './adminLists';
 
-const project = (code: string, name: string, company: string, is_active = true) =>
-  ({ id: code, project_code: code, name, company, description: '', is_active, inactive_from: null });
+const project = (code: string, name: string, company: string, is_active = true, parent_project_id: string | null = null) =>
+  ({ id: code, project_code: code, name, company, description: '', is_active, inactive_from: null, parent_project_id });
 
 const projects = [
   project('P-001', 'Gedung Kantor', 'PT Alpha'),
@@ -40,6 +40,17 @@ describe('filterProjects', () => {
     expect(filterProjects(projects, 'p-002', 'all').map(p => p.project_code)).toEqual(['P-002']);
     expect(filterProjects(projects, 'semen', 'all').map(p => p.project_code)).toEqual(['P-003']);
     expect(filterProjects(projects, 'alpha', 'all').map(p => p.project_code)).toEqual(['P-001', 'P-003']);
+  });
+  it('groups sub-projects / skids under their parent and matches parent searches', () => {
+    const skids = [
+      project('2260301-2', 'Montreal #2', 'Boccard Life Sciences', true, '2260301'),
+      project('2260101', 'IFF', 'PT Essence'),
+      project('2260301', 'Montreal', 'Boccard Life Sciences'),
+      project('2260301-1', 'Montreal #1', 'Boccard Life Sciences', true, '2260301'),
+    ];
+    const ordered = orderProjectsTree(skids);
+    expect(ordered.map(x => `${x.isChild ? '>' : ''}${x.project.project_code}`)).toEqual(['2260101', '2260301', '>2260301-1', '>2260301-2']);
+    expect(filterProjects(skids, '2260301', 'active').map(p => p.project_code).sort()).toEqual(['2260301', '2260301-1', '2260301-2']);
   });
 });
 

@@ -190,3 +190,49 @@ describe('mppOf / projectMpp: the weekly meeting next to Log Harian (v28)', () =
     expect(projectMpp([{ mpp_pct: null, mpp_pct_date: null, mpp_pct_prev: null, allocated: 5 }])).toBeNull();
   });
 });
+
+describe('allLogPics & summarizeLog: Log Jam presentation helpers', () => {
+  it('appends Weave PICs found in log when absent from workbook Setup pics', async () => {
+    const { allLogPics } = await import('./explorer');
+    const pics = allLogPics({
+      pics: [{ slot: 1, name: 'Dina', total_hours: 8, share: 0.5, work_days: 1, bentrok_days: 0, multi_days: 0, jobs: 1, jobs_allocated: 80, alert: 'Normal', hours_week: 8, hours_month: 8, bentrok_days_month: 0, weeks: [] }],
+      log: [
+        { row_no: 6, date: '2026-12-08', project: 'Paragon', work_type: 'PLC', pic: 'Dina', hours: 8, hours_entered: 8, progress: 0.5, done: false, note: null, flag: 'OK' },
+        { row_no: 7, date: '2026-12-08', project: 'IFF', work_type: 'HMI', pic: 'Ijlaluddin', hours: 6, hours_entered: 6, progress: null, done: false, note: 'screen', flag: 'BENTROK (overload)' },
+        { row_no: 8, date: '2026-12-08', project: 'IFF', work_type: 'PLC', pic: 'Ijlaluddin', hours: 4, hours_entered: 4, progress: null, done: false, note: null, flag: 'BENTROK (overload)' },
+      ],
+      settings: { hours_per_day: 8, warn_pct: 0.75, crit_pct: 0.9, workdays_per_week: 5, index_ok: 0.9, index_warn: 0.75, index_min_used: 0.1, overrun_pct: 0.1, manual_ref_date: null },
+      weeks: ['2026-12-07'],
+    });
+    expect(pics.map(p => p.name)).toEqual(['Dina', 'Ijlaluddin']);
+    expect(pics[1].total_hours).toBe(10);
+    expect(pics[1].work_days).toBe(1);
+    expect(pics[1].bentrok_days).toBe(1);
+    expect(pics[1].jobs).toBe(2);
+    expect(pics[1].alert).toBe('BENTROK');
+  });
+
+  it('summarizes log entries by date, project, PIC, and work type', async () => {
+    const { summarizeLog } = await import('./explorer');
+    const sum = summarizeLog([
+      { row_no: 6, date: '2026-12-07', project: 'Paragon', work_type: 'PLC', pic: 'Dina', hours: 4, hours_entered: 4, progress: 0.5, done: false, note: null, flag: 'Multi-task' },
+      { row_no: 7, date: '2026-12-07', project: 'Paragon', work_type: 'FA', pic: 'Dina', hours: 4, hours_entered: 4, progress: 0.8, done: false, note: null, flag: 'Multi-task' },
+      { row_no: 8, date: '2026-12-08', project: 'IFF', work_type: 'FA', pic: 'Bagas', hours: 9.5, hours_entered: 9.5, progress: null, done: false, note: 'debug', flag: 'BENTROK (overload)' },
+    ], 8);
+    expect(sum.totalHours).toBe(17.5);
+    expect(sum.entries).toBe(3);
+    expect(sum.workDays).toBe(2);
+    expect(sum.picCount).toBe(2);
+    expect(sum.projectCount).toBe(2);
+    expect(sum.bentrokCount).toBe(1);
+    expect(sum.multiCount).toBe(2);
+    expect(sum.firstDate).toBe('2026-12-07');
+    expect(sum.lastDate).toBe('2026-12-08');
+    expect(sum.byDate.map(d => d.date)).toEqual(['2026-12-08', '2026-12-07']);
+    expect(sum.byDate[0].bentrok).toBe(true);
+    expect(sum.byDate[1].bentrok).toBe(false);
+    expect(sum.byProject[0].name).toBe('IFF');
+    expect(sum.byPic[0]).toMatchObject({ name: 'Bagas', hours: 9.5, bentrokDays: 1 });
+    expect(sum.byType[0]).toMatchObject({ name: 'FA', hours: 13.5 });
+  });
+});

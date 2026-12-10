@@ -5,20 +5,24 @@ import { addWorkdays, workdayList } from './rencanaLoad';
 
 type FilterRow = { id: string | number; parent: string | number; type: string; text: string; project: string; pic: string; assigned?: string[] };
 
-// Which rows to show for a search text and a PIC (profile id, or 'none' = nobody planned). null = no filter.
+// Which rows to show for a search text and one or more PICs (profile id, or 'none' = nobody planned). null = no filter.
 // A work type matches on its own text, its project or its PIC (planned names, else the last Weave log name); a project row
 // matching the search shows with all its types; a project row stays whenever one of its types shows.
-export function shownIds(rows: FilterRow[], q: string, pic: string, nameOf: Map<string, string>): Set<string> | null {
+export function shownIds(rows: FilterRow[], q: string, pic: string | string[], nameOf: Map<string, string>): Set<string> | null {
   const k = q.trim().toLowerCase();
-  if (!k && !pic) return null;
+  const pics = (Array.isArray(pic) ? pic : pic ? [pic] : []).filter(Boolean);
+  if (!k && !pics.length) return null;
   const has = (s: string) => s.toLowerCase().includes(k);
   const projHit = new Set(rows.filter(r => r.type === 'project' && k && has(r.text)).map(r => String(r.id)));
+  const picSet = new Set(pics);
+  const wantNone = picSet.has('none');
   const out = new Set<string>();
   for (const r of rows) {
     if (r.type === 'project') continue;
     const names = (r.assigned ?? []).map(id => nameOf.get(id) ?? '').join(' ');
     const textOk = !k || projHit.has(String(r.parent)) || has(r.text) || has(r.project) || has(names) || has(r.pic);
-    const picOk = !pic || (pic === 'none' ? !(r.assigned ?? []).length : (r.assigned ?? []).includes(pic));
+    const assigned = r.assigned ?? [];
+    const picOk = !pics.length || (wantNone && !assigned.length) || assigned.some(id => picSet.has(id));
     if (textOk && picOk) { out.add(String(r.id)); if (r.parent) out.add(String(r.parent)); }
   }
   return out;

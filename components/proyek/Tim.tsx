@@ -3,16 +3,17 @@
 // Tim (Talmo "Team"): one card per PIC with load against capacity; the drawer has a daily heat map,
 // bentrok and multi-task days, and the project mix.
 import { useMemo, useState } from 'react';
-import { addDays, fmtDate, fmtH, fmtNum, mondayOf, weeksBack, type PhData, type PhPic } from '@/lib/projectHours/explorer';
+import { addDays, allLogPics, fmtDate, fmtH, fmtNum, fmtPctF, mondayOf, weeksBack, type PhData, type PhPic } from '@/lib/projectHours/explorer';
 import { Bar, Drawer, Status } from './ui';
 import { initials } from '@/lib/projectHours/explorer';
 
 export function TimTab({ data }: { data: PhData }) {
   const [open, setOpen] = useState<string | null>(null);
   const s = data.settings!;
+  const pics = useMemo(() => allLogPics(data), [data]);
   const cap = s.hours_per_day * s.workdays_per_week;
   const monday = mondayOf(data.ref_date);
-  const stats = useMemo(() => data.pics.map(p => {
+  const stats = useMemo(() => pics.map(p => {
     const rows = data.log.filter(l => l.pic === p.name);
     return {
       pic: p,
@@ -20,14 +21,14 @@ export function TimTab({ data }: { data: PhData }) {
       week: rows.filter(l => l.date && l.date >= monday && l.date <= addDays(monday, 6)).reduce((n, l) => n + l.hours, 0),
       hours: rows.reduce((n, l) => n + l.hours, 0),
     };
-  }), [data.pics, data.log, monday]);
-  const pic = data.pics.find(p => p.name === open);
+  }), [pics, data.log, monday]);
+  const pic = pics.find(p => p.name === open);
   return (
     <>
       <header className="ph-head">
         <div>
           <h1 className="ph-title">Tim</h1>
-          <p className="ph-sub">{data.pics.length} PIC · {fmtH(stats.reduce((n, x) => n + x.hours, 0))} tercatat · kapasitas {fmtH(cap)} per orang per minggu</p>
+          <p className="ph-sub">{pics.length} PIC · {fmtH(stats.reduce((n, x) => n + x.hours, 0))} tercatat · kapasitas {fmtH(cap)} per orang per minggu</p>
         </div>
       </header>
       <div className="ph-grid ph-g3">
@@ -56,8 +57,11 @@ export function TimTab({ data }: { data: PhData }) {
 }
 
 function PicDrawer({ pic, data, onClose }: { pic: PhPic; data: PhData; onClose: () => void }) {
+  const [showAll, setShowAll] = useState(false);
   const s = data.settings!;
-  const rows = data.log.filter(l => l.pic === pic.name && l.date);
+  const rows = useMemo(() => data.log
+    .filter(l => l.pic === pic.name && l.date)
+    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.row_no - a.row_no), [data.log, pic.name]);
   const weeks = weeksBack(data.ref_date, 8);
   const max = Math.max(s.hours_per_day * 1.5, ...rows.map(l => l.hours));
   const byDay = new Map<string, { hours: number; projects: Set<string> }>();
@@ -107,6 +111,33 @@ function PicDrawer({ pic, data, onClose }: { pic: PhPic; data: PhData; onClose: 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {mix.map(([p, h]) => <div key={p}><div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><strong>{p}</strong><span className="ph-num">{fmtH(h)}</span></div><Bar value={total ? h / total : 0} /></div>)}
         </div>
+      </section>
+      <section className="ph-card">
+        <div className="ph-card-title">Log jam tercatat <span className="ph-muted" style={{ fontWeight: 500, fontSize: 13 }}>· {fmtNum(rows.length)} entri ({fmtH(total)})</span></div>
+        {rows.length ? (
+          <>
+            <div className="ph-table-wrap">
+              <table className="ph-table">
+                <thead><tr><th>Tanggal</th><th>Proyek</th><th>Tipe</th><th className="r">Jam</th><th className="r">Progress</th><th>Catatan</th></tr></thead>
+                <tbody>{(showAll ? rows : rows.slice(0, 12)).map(l => (
+                  <tr key={l.row_no}>
+                    <td style={{ whiteSpace: 'nowrap' }}>{fmtDate(l.date)}</td>
+                    <td>{l.project ?? '–'}</td>
+                    <td>{l.work_type ?? '–'}</td>
+                    <td className="r"><strong>{fmtNum(l.hours)} h</strong></td>
+                    <td className="r">{l.done ? 'Selesai' : l.progress != null ? fmtPctF(l.progress) : '–'}</td>
+                    <td className="ph-muted">{l.note ?? ''}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            {rows.length > 12 && (
+              <button type="button" className="ph-btn ph-btn-sm" style={{ marginTop: 10 }} onClick={() => setShowAll(v => !v)}>
+                {showAll ? 'Ringkas (12 terbaru)' : `Tampilkan semua (${rows.length} entri)`}
+              </button>
+            )}
+          </>
+        ) : <p className="ph-muted">Belum ada log jam tercatat.</p>}
       </section>
     </Drawer>
   );

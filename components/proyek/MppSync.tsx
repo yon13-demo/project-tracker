@@ -14,7 +14,7 @@ import { supabase } from '@/lib/supabase';
 import { fmtDate, fmtNum } from '@/lib/projectHours/explorer';
 import { mapTypes, readMsProject, WEAVE_TYPES, type MsFile, type MsMapping, type Person } from '@/lib/projectHours/msproject';
 import { writeMsProject, type WriteChange } from '@/lib/projectHours/msprojectWrite';
-import { differs, fileParts, matchProjects, outName, weaveTypes, type MppMap, type PlanGetLite, type WeaveProject } from '@/lib/projectHours/mppSync';
+import { detectSkidSplits, differs, fileParts, matchProjects, outName, weaveTypes, type MppMap, type PlanGetLite, type SkidSplitSuggestion, type WeaveProject } from '@/lib/projectHours/mppSync';
 import { TYPE_SHORT } from '@/lib/projectHours/project';
 
 type Row = { key: number; root: number | null; projectId: string; picks: Record<number, number[]>; how: string | null };
@@ -39,13 +39,22 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
+  const loadProjects = useCallback(async (): Promise<WeaveProject[]> => {
+    const withParent = await supabase.from('projects').select('id,project_code,name,company,is_active,parent_project_id').order('project_code');
+    const raw = !withParent.error
+      ? withParent.data
+      : (await supabase.from('projects').select('id,project_code,name,company,is_active').order('project_code')).data;
+    const list = ((raw ?? []) as { id: string; project_code: string; name: string; company: string | null; parent_project_id?: string | null }[])
+      .map(p => ({ id: p.id, code: p.project_code, name: p.name, company: p.company, parent_project_id: p.parent_project_id ?? null }));
+    setProjects(list);
+    return list;
+  }, []);
+
   useEffect(() => {
-    supabase.from('projects').select('id,project_code,name,company,is_active').order('project_code').then(({ data }) => {
-      setProjects(((data ?? []) as { id: string; project_code: string; name: string; company: string | null }[]).map(p => ({ id: p.id, code: p.project_code, name: p.name, company: p.company })));
-    });
+    void loadProjects();
     supabase.rpc('ph_team').then(({ data }) => { if (Array.isArray(data)) setTeam(data as Person[]); });
     supabase.rpc('ph_mpp_maps').then(({ data, error }) => { if (!error && Array.isArray(data)) setMaps(data as MppMap[]); });
-  }, []);
+  }, [loadProjects]);
 
   // the file: read it, match its parts to Weave projects, take the picks Weave remembered
   const onFile = async (f: File | undefined) => {
@@ -78,7 +87,37 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
   const nameOf = useMemo(() => new Map(team.map(p => [p.id, p.name])), [team]);
   const mappings = useMemo(() => new Map(rows.map(r => [r.key, file && r.root != null ? mapTypes(file.ms, r.root, team, r.picks) : null])), [rows, file, team]);
   const parts = useMemo(() => (file ? fileParts(file.ms) : []), [file]);
+  const skidSuggestions = useMemo(() => (file ? detectSkidSplits(file.ms, projects) : []), [file, projects]);
   const setRow = (key: number, patch: Partial<Row>) => setRows(rs => rs.map(r => (r.key === key ? { ...r, ...patch } : r)));
+
+  async function createSkidSubprojects(s: SkidSplitSuggestion) {
+    if (!file) return;
+    setBusy(true); setMsg(null);
+    const created: string[] = [];
+    for (const sk of s.skids) {
+      if (sk.exists) continue;
+      const { error } = await supabase.rpc('ph_create_subproject', { p_parent: s.parent.id, p_code: sk.code, p_name: sk.name });
+      if (error) {
+        setBusy(false);
+        setMsg({
+          kind: 'error',
+          text: /ph_create_subproject|schema cache|does not exist/i.test(error.message)
+            ? 'Jalankan migrasi supabase/schema-v30-project-skids.sql dulu di Supabase SQL Editor untuk fitur sub-proyek skid.'
+            : error.message,
+        });
+        return;
+      }
+      created.push(`${sk.code} · ${sk.name}`);
+    }
+    const fresh = await loadProjects();
+    const matched = matchProjects(file.ms, fresh, maps);
+    setRows(matched.map((m, i) => ({
+      key: i + 1, root: m.root, projectId: m.project?.id ?? '', how: m.how,
+      picks: Object.fromEntries(Object.entries(maps.find(x => x.project_id === m.project?.id)?.picks ?? {}).map(([k, v]) => [Number(k), v])),
+    })));
+    setBusy(false);
+    setMsg({ kind: 'ok', text: `Sub-proyek dibuat di bawah ${s.parent.code}: ${created.join(', ')}. Masing-masing skid sudah dicocokkan — lanjutkan "Ambil ke Weave" untuk tiap skid.` });
+  }
 
   // ── Ke MS Project
   async function exportFile() {
@@ -193,6 +232,19 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
         <section className="ph-card ph-sync-step">
           <h2><span className="n">2</span>Proyek di file</h2>
           <p className="ph-muted">Tiap baris: bagian file ↔ proyek Weave. Di bawahnya 8 tipe pekerjaan: yang tertulis di MS Project di kiri, rencana Weave di kanan.</p>
+          {skidSuggestions.map(s => (
+            <div key={s.xmlParentUid} className="ph-note warn ph-rg-pending" role="status">
+              <div>
+                <b>Terdeteksi {s.skids.length} skid di MS Project ({s.xmlParentName}).</b>{' '}
+                Buat sub-proyek di bawah <b>{s.parent.code} · {s.parent.name}</b> ({s.skids.filter(x => !x.exists).map(x => `${x.code} · ${x.name}`).join(', ')}) supaya setiap skid punya progress, jadwal, dan log jam sendiri di Weave &amp; TV.
+              </div>
+              {canPlan && (
+                <button className="ph-btn ph-btn-primary ph-btn-sm" disabled={busy} onClick={() => createSkidSubprojects(s)}>
+                  <Plus size={14} />Buat sub-proyek Skid
+                </button>
+              )}
+            </div>
+          ))}
           {rows.map(r => <ProjectBlock key={r.key} r={r} file={file.ms} parts={parts} projects={projects} plan={plans[r.projectId]} mapping={mappings.get(r.key) ?? null}
             team={team} nameOf={nameOf} canPlan={canPlan} dir={dir} take={take[r.projectId] ?? []}
             setTake={s => setTake(t => ({ ...t, [r.projectId]: s }))} setRow={p => setRow(r.key, p)} onRemove={() => setRows(rs => rs.filter(x => x.key !== r.key))}

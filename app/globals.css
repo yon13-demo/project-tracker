@@ -324,6 +324,9 @@ p { margin: 0; color: var(--muted); }
   padding: 8px 10px; border-radius: 6px; cursor: pointer; color: var(--ink);
 }
 .combobox-option.active { background: var(--brand-soft); }
+.combobox-option.is-sub { padding-left: 22px; }
+.combobox-sub-parent { color: var(--muted); font-size: 12px; }
+.sub-branch { color: var(--muted); margin-right: 5px; font-weight: 400; }
 .combobox-manual { justify-content: flex-start; color: var(--brand); font-weight: 600; }
 .combobox-empty { padding: 8px 10px; color: var(--muted); font-size: 13px; }
 .combobox-item { list-style: none; }
@@ -928,6 +931,8 @@ tbody tr:hover { background: #fafbff; }
 .list-actions { display: inline-flex; gap: 6px; justify-content: flex-end; }
 .btn-action.icon { width: 32px; height: 32px; padding: 0; justify-content: center; }
 .list-table tr.is-inactive .list-main, .list-table tr.is-inactive .code-badge { opacity: .55; }
+.list-table tr.is-sub td { background: color-mix(in srgb, var(--surface-2, #f5f5f4) 45%, transparent); }
+.list-table tr.is-sub .col-work { padding-left: 22px; }
 .list-table .status-badge { font-size: 10px; }
 
 /* Daftar Proyek (REWORK-PLAN H1): seven columns in the admin width; Pekerjaan takes what is left. The four row buttons

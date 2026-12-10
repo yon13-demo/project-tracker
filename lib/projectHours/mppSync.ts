@@ -4,9 +4,15 @@
 import { findRoots, type MsFile, type MsTypeRow } from './msproject';
 import type { WeaveType } from './msprojectWrite';
 
-export type WeaveProject = { id: string; code: string; name: string; company?: string | null };
+export type WeaveProject = { id: string; code: string; name: string; company?: string | null; parent_project_id?: string | null };
 export type MppMap = { project_id: string; code: string; root_name: string; picks: Record<string, number[]> };
 export type Match = { root: number; rootName: string; project: WeaveProject | null; how: 'kode' | 'diingat' | 'nama' | null };
+export type SkidSplitSuggestion = {
+  parent: WeaveProject;
+  xmlParentUid: number;
+  xmlParentName: string;
+  skids: { num: string; rootUid: number; rootName: string; code: string; name: string; exists: boolean }[];
+};
 
 const words = (s: string) => new Set(s.toLowerCase().replace(/[^a-z0-9#]+/g, ' ').split(' ').filter(w => w.length >= 3 && !/^\d+$/.test(w)));
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -108,4 +114,67 @@ export function differs(ms: MsTypeRow | undefined, w: WeaveType | undefined, pic
 // The downloaded file's name: the PM's name with "_Weave" and the day, so it never overwrites his own.
 export function outName(fileName: string, today: string) {
   return `${fileName.replace(/\.xml$/i, '')}_Weave_${today.replace(/-/g, '')}.xml`;
+}
+
+// Detect level-1 projects in an MS Project XML that contain multiple numbered sub-units ("#1 Skid", "#2 Skid")
+// where Weave currently only has the parent project (e.g. Montreal 2260301) and is missing one or more skid sub-projects.
+export function detectSkidSplits(f: MsFile, projects: WeaveProject[]): SkidSplitSuggestion[] {
+  const parts = fileParts(f);
+  const byUid = new Map(f.tasks.map(t => [t.uid, t]));
+  const numOf = (s: string) => /#\s*(\d+)/.exec(s)?.[1] ?? null;
+  const topAncestor = (uid: number) => {
+    let cur = byUid.get(uid);
+    while (cur && cur.outline > 1 && cur.parent != null) cur = byUid.get(cur.parent);
+    return cur?.outline === 1 ? cur : null;
+  };
+  const shared = (a: string, x: WeaveProject) => {
+    const w = words(a);
+    return [...words(`${x.name} ${x.company ?? ''}`)].filter(k => w.has(k)).length;
+  };
+
+  // Group numbered sub-parts under their level-1 parent task
+  const byParent = new Map<number, { parentName: string; subs: { uid: number; name: string; num: string }[] }>();
+  for (const p of parts.filter(x => x.outline > 1)) {
+    const num = numOf(p.name);
+    const top = topAncestor(p.uid);
+    if (!num || !top) continue;
+    const entry = byParent.get(top.uid) ?? { parentName: top.name, subs: [] };
+    entry.subs.push({ uid: p.uid, name: p.name, num });
+    byParent.set(top.uid, entry);
+  }
+
+  const out: SkidSplitSuggestion[] = [];
+  const rootProjects = projects.filter(p => !p.parent_project_id);
+
+  for (const [xmlParentUid, grp] of byParent) {
+    if (grp.subs.length < 2) continue;
+    // Find the matching parent Weave project (by code + word, else best shared words without #N suffix)
+    const c = codeOf(grp.parentName);
+    let parent = c ? rootProjects.find(x => codeHit(x.code, c) && shared(grp.parentName, x) > 0) : undefined;
+    if (!parent) {
+      let bestScore = 0;
+      for (const x of rootProjects) {
+        if (numOf(x.name)) continue;
+        const sc = shared(grp.parentName, x);
+        if (sc > bestScore) { bestScore = sc; parent = x; }
+      }
+    }
+    if (!parent) continue;
+
+    const baseName = parent.name.replace(/\s*#\s*\d+.*$/i, '').trim() || parent.name;
+    const skids = grp.subs.map(s => {
+      const code = `${parent!.code}-${s.num}`;
+      const exists = projects.some(
+        x =>
+          x.code.toLowerCase() === code.toLowerCase() ||
+          ((x.parent_project_id === parent!.id || shared(grp.parentName, x) > 0) && numOf(x.name) === s.num),
+      );
+      return { num: s.num, rootUid: s.uid, rootName: s.name, code, name: `${baseName} #${s.num}`, exists };
+    });
+
+    if (skids.some(s => !s.exists)) {
+      out.push({ parent, xmlParentUid, xmlParentName: grp.parentName, skids });
+    }
+  }
+  return out;
 }

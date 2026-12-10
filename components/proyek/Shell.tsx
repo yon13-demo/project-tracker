@@ -58,8 +58,8 @@ export function useTheme(): ['light' | 'dark', () => void] {
 }
 
 export const TABS = [
-  { id: 'ringkasan', label: 'Ringkasan' }, { id: 'timeline', label: 'Timeline' }, { id: 'proyek', label: 'Proyek' },
-  { id: 'tim', label: 'Tim' }, { id: 'laporan', label: 'Laporan' },
+  { id: 'ringkasan', label: 'Ringkasan' }, { id: 'log', label: 'Log Jam' }, { id: 'timeline', label: 'Timeline' },
+  { id: 'proyek', label: 'Proyek' }, { id: 'tim', label: 'Tim' }, { id: 'laporan', label: 'Laporan' },
 ] as const;
 export type TabId = typeof TABS[number]['id'];
 

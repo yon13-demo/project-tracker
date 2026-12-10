@@ -1,7 +1,7 @@
 'use client';
 
-// Our own task editor for the Rencana Gantt (GANTT_RESEARCH.md §8 #16, as DHTMLX's "custom task editor" demo), opened by
-// a double click on a bar instead of the library's dialog. One planned work type: dates (working days counted live),
+// Our own task editor for the Rencana Gantt (GANTT_RESEARCH.md §8 #16), opened by
+// a double click on a bar. One planned work type: dates (working days counted live),
 // allocated hours, PICs as chips with their load in this window, the constraint or the deadline lock, and health signals.
 // "Terapkan" puts the change on the chart (unsaved, with the usual preview); Simpan above the chart saves it. Signals are
 // separate: they are saved at once (ph_plan_signal_set / _clear, v21).
@@ -34,18 +34,16 @@ type Task = {
   unscheduled?: boolean; source?: string | null; anchor?: string; segments?: Seg[]; shares?: Record<string, number>;
   progress?: number; mpp?: { pct: number; date: string; prev: number | null } | null;
 };
-type GanttLike = { calculateDuration: (o: { start_date: Date; end_date: Date; task?: unknown }) => number };
 type Props = {
-  // from the chart (the wrapper clones this element with them)
-  data?: Task; gantt?: GanttLike; onSave?: (t: Record<string, unknown>) => void; onCancel?: () => void;
+  data: Task; onSave?: (t: Record<string, unknown>) => void; onCancel?: () => void;
   // ours
   members: { id: string; name: string }[]; colorOf: Map<string, string>; loads: Loads; hpd: number; wpw: number; holidays: Set<string>;
   canPlan: boolean; effortOn: boolean; signals: Signal[]; signalsOf?: (taskId: string) => Signal[];
   onSignalSet: (taskId: string, kind: string, note: string) => Promise<string | null>; onSignalClear: (id: number) => Promise<string | null>;
 };
 
-export default function TaskEditor({ data, gantt, onSave, onCancel, members, colorOf, loads, hpd, wpw, holidays, canPlan, effortOn, signals: given, signalsOf, onSignalSet, onSignalClear }: Props) {
-  const t = data!;
+export default function TaskEditor({ data, onSave, onCancel, members, colorOf, loads, hpd, wpw, holidays, canPlan, effortOn, signals: given, signalsOf, onSignalSet, onSignalClear }: Props) {
+  const t = data;
   const signals = t.task_id && signalsOf ? signalsOf(t.task_id) : given;
   const planned = !!t.task_id && t.source === 'plan';
   const edit = canPlan && planned;
@@ -136,7 +134,7 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
     // always an object (empty = equal), as the rows carry it: an undone split must not linger on the chart
     const shares: Record<string, number> = people.length >= 2 && typed.length ? Object.fromEntries(typed.map(id => [id, Math.round((Number(pct[id]) || 0) * 10) / 1000])) : {};
     onSave?.({
-      start_date: s, end_date: e, duration: gantt ? gantt.calculateDuration({ start_date: s, end_date: e, task: t }) : days,
+      start_date: s, end_date: e, duration: days,
       segments: plan.segs.length >= 2 ? plan.segs : undefined,
       alloc: a, hours: `${Math.round(Number(t.actual ?? 0))} / ${Math.round(a)} h`, assigned: people, shares,
       // a type that only had its start anchored keeps that anchor unless a constraint was chosen
@@ -172,7 +170,7 @@ export default function TaskEditor({ data, gantt, onSave, onCancel, members, col
           <label>Jam alokasi<input type="number" min={0} step={1} value={alloc} disabled={!edit} onChange={e => setAlloc(e.target.value)} /></label>
           <div className="ph-te-fact"><span>Durasi</span><b>{days} hari kerja</b>
             <small>{people.length ? `≈ ${nf.format(perPerson)} j/hari ${even ? 'per orang' : 'paling banyak per orang'}` : 'belum ada PIC'} · tercatat {nf.format(Number(t.actual ?? 0))} j</small>
-            <small>Progress {Math.round((t.progress ?? 0) * 100)}% (Log Harian){t.mpp ? ` · rapat MS Project ${Math.round(t.mpp.pct * 100)}% per ${new Date(`${t.mpp.date}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}` : ''}</small></div>
+            <small>Progress {Math.round((t.progress ?? 0) * 100)}% (Log Harian){t.mpp ? ` · MS Project ${Math.round(t.mpp.pct * 100)}% per ${new Date(`${t.mpp.date}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}` : ''}</small></div>
         </div>
         {effortNote && <p className="ph-te-effort">Durasi ikut PIC: {effortNote}. Ketik tanggal selesai untuk menentukannya sendiri.</p>}
 

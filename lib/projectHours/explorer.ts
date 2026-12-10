@@ -251,3 +251,136 @@ export function projectMpp(types: Pick<PhTypeRow, 'mpp_pct' | 'mpp_pct_date' | '
   const withPrev = xs.every(x => x.m.prev != null);
   return { pct: avg(x => x.m.pct), date: xs.map(x => x.m.date).sort().pop()!, prev: withPrev ? avg(x => x.m.prev!) : null };
 }
+
+// ── Log hours helpers (Log Jam tab, Ringkasan, Tim, Timeline, drawers) ──
+// Combines workbook Setup PICs with any PIC who logged hours in Weave (e.g. Alfin, Ijlaluddin, Mochamad)
+// so no one with logged hours disappears from PIC strips, filters, or Tim cards.
+export function allLogPics(data: Pick<PhData, 'pics' | 'log' | 'settings' | 'weeks'>): PhPic[] {
+  const hpd = data.settings?.hours_per_day ?? 8;
+  const seen = new Set(data.pics.map(p => k(p.name)));
+  const extraNames: string[] = [];
+  for (const l of data.log) {
+    const n = (l.pic ?? '').trim();
+    if (n && !seen.has(k(n))) { seen.add(k(n)); extraNames.push(n); }
+  }
+  if (!extraNames.length) return data.pics;
+  const totalAll = data.log.reduce((s, l) => s + (l.hours || 0), 0);
+  const extras: PhPic[] = extraNames.sort((a, b) => a.localeCompare(b, 'id')).map((name, i) => {
+    const rows = data.log.filter(l => k(l.pic) === k(name));
+    const hours = rows.reduce((s, l) => s + (l.hours || 0), 0);
+    const byDay = new Map<string, { h: number; keys: Set<string> }>();
+    const jobs = new Set<string>();
+    for (const l of rows) {
+      if (l.project && l.work_type) jobs.add(`${k(l.project)}|${k(l.work_type)}`);
+      if (!l.date) continue;
+      const d = byDay.get(l.date) ?? { h: 0, keys: new Set<string>() };
+      d.h += l.hours || 0;
+      if (l.project && l.work_type) d.keys.add(`${k(l.project)}|${k(l.work_type)}`);
+      byDay.set(l.date, d);
+    }
+    let bentrok_days = 0, multi_days = 0;
+    for (const d of byDay.values()) {
+      if (d.h > hpd) bentrok_days++;
+      else if (d.keys.size > 1) multi_days++;
+    }
+    const weeks: PhPicWeek[] = (data.weeks ?? []).map(w => {
+      const end = addDays(w, 7);
+      let wh = 0, wb = 0;
+      for (const [dt, d] of byDay) if (dt >= w && dt < end) { wh += d.h; if (d.h > hpd) wb++; }
+      return { start: w, hours: wh, bentrok_days: wb };
+    });
+    return {
+      slot: 100 + i + 1, name, total_hours: hours, share: totalAll > 0 ? hours / totalAll : 0,
+      work_days: byDay.size, bentrok_days, multi_days, jobs: jobs.size, jobs_allocated: 0,
+      alert: hours === 0 ? '-' : bentrok_days > 0 ? 'BENTROK' : 'Normal',
+      hours_week: weeks[weeks.length - 1]?.hours ?? 0, hours_month: hours, bentrok_days_month: bentrok_days, weeks,
+    };
+  });
+  return [...data.pics, ...extras];
+}
+
+export type LogDayGroup = { date: string; hours: number; pics: string[]; bentrok: boolean; entries: PhLogEntry[] };
+export type LogBreakdownItem = { name: string; hours: number; share: number; entries: number; days: number; bentrokDays: number };
+export type LogSummary = {
+  totalHours: number; entries: number; workDays: number; picCount: number; projectCount: number;
+  bentrokCount: number; multiCount: number; firstDate: string | null; lastDate: string | null;
+  byDate: LogDayGroup[]; byProject: LogBreakdownItem[]; byPic: LogBreakdownItem[]; byType: LogBreakdownItem[];
+};
+
+export function summarizeLog(log: PhLogEntry[], hoursPerDay = 8): LogSummary {
+  const totalHours = log.reduce((s, l) => s + (l.hours || 0), 0);
+  const dates = new Set<string>();
+  const pics = new Set<string>();
+  const projects = new Set<string>();
+  let bentrokCount = 0, multiCount = 0;
+  let firstDate: string | null = null, lastDate: string | null = null;
+
+  const dayMap = new Map<string, { hours: number; pics: Set<string>; picDay: Map<string, number>; entries: PhLogEntry[] }>();
+  const projMap = new Map<string, { hours: number; entries: number; days: Set<string>; bentrokDays: Set<string> }>();
+  const picMap = new Map<string, { hours: number; entries: number; days: Set<string>; dayHours: Map<string, number> }>();
+  const typeMap = new Map<string, { hours: number; entries: number; days: Set<string>; bentrokDays: Set<string> }>();
+
+  for (const l of log) {
+    const h = l.hours || 0;
+    if (l.flag === 'BENTROK (overload)') bentrokCount++;
+    else if (l.flag === 'Multi-task') multiCount++;
+    if (l.date) {
+      dates.add(l.date);
+      if (!firstDate || l.date < firstDate) firstDate = l.date;
+      if (!lastDate || l.date > lastDate) lastDate = l.date;
+      const g = dayMap.get(l.date) ?? { hours: 0, pics: new Set<string>(), picDay: new Map<string, number>(), entries: [] };
+      g.hours += h;
+      if (l.pic) {
+        g.pics.add(l.pic);
+        g.picDay.set(l.pic, (g.picDay.get(l.pic) ?? 0) + h);
+      }
+      g.entries.push(l);
+      dayMap.set(l.date, g);
+    }
+    const pn = l.project || 'Tanpa proyek';
+    if (l.project) projects.add(l.project);
+    const pm = projMap.get(pn) ?? { hours: 0, entries: 0, days: new Set<string>(), bentrokDays: new Set<string>() };
+    pm.hours += h; pm.entries++;
+    if (l.date) { pm.days.add(l.date); if (l.flag === 'BENTROK (overload)') pm.bentrokDays.add(`${l.date}|${l.pic ?? ''}`); }
+    projMap.set(pn, pm);
+
+    const cn = l.pic || 'Tanpa PIC';
+    if (l.pic) pics.add(l.pic);
+    const cm = picMap.get(cn) ?? { hours: 0, entries: 0, days: new Set<string>(), dayHours: new Map<string, number>() };
+    cm.hours += h; cm.entries++;
+    if (l.date) { cm.days.add(l.date); cm.dayHours.set(l.date, (cm.dayHours.get(l.date) ?? 0) + h); }
+    picMap.set(cn, cm);
+
+    const tn = l.work_type || 'Tanpa tipe';
+    const tm = typeMap.get(tn) ?? { hours: 0, entries: 0, days: new Set<string>(), bentrokDays: new Set<string>() };
+    tm.hours += h; tm.entries++;
+    if (l.date) { tm.days.add(l.date); if (l.flag === 'BENTROK (overload)') tm.bentrokDays.add(`${l.date}|${l.pic ?? ''}`); }
+    typeMap.set(tn, tm);
+  }
+
+  const byDate: LogDayGroup[] = [...dayMap.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([date, g]) => ({
+      date, hours: g.hours, pics: [...g.pics].sort((a, b) => a.localeCompare(b, 'id')),
+      bentrok: [...g.picDay.values()].some(v => v > hoursPerDay) || g.entries.some(e => e.flag === 'BENTROK (overload)'),
+      entries: [...g.entries].sort((a, b) => (a.pic ?? '').localeCompare(b.pic ?? '', 'id') || b.hours - a.hours || a.row_no - b.row_no),
+    }));
+
+  const toList = (m: Map<string, { hours: number; entries: number; days: Set<string>; bentrokDays: Set<string> }>): LogBreakdownItem[] =>
+    [...m.entries()].map(([name, x]) => ({
+      name, hours: x.hours, share: totalHours > 0 ? x.hours / totalHours : 0,
+      entries: x.entries, days: x.days.size, bentrokDays: x.bentrokDays.size,
+    })).sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name, 'id'));
+
+  const byPic: LogBreakdownItem[] = [...picMap.entries()].map(([name, x]) => ({
+    name, hours: x.hours, share: totalHours > 0 ? x.hours / totalHours : 0,
+    entries: x.entries, days: x.days.size,
+    bentrokDays: [...x.dayHours.values()].filter(v => v > hoursPerDay).length,
+  })).sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name, 'id'));
+
+  return {
+    totalHours, entries: log.length, workDays: dates.size, picCount: pics.size, projectCount: projects.size,
+    bentrokCount, multiCount, firstDate, lastDate,
+    byDate, byProject: toList(projMap), byPic, byType: toList(typeMap),
+  };
+}

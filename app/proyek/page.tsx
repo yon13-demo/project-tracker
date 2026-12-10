@@ -6,10 +6,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Search, Upload } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Gate, Nav, TABS, type PhAccess, type TabId } from '@/components/proyek/Shell';
-import { filterData, filtersFromParams, filtersToParams, fmtDate, NO_FILTERS, PERIODS, periodOf, periodRange, type Filters, type PeriodPreset, type PhData } from '@/lib/projectHours/explorer';
+import { allLogPics, filterData, filtersFromParams, filtersToParams, fmtDate, NO_FILTERS, PERIODS, periodOf, periodRange, type Filters, type PeriodPreset, type PhData } from '@/lib/projectHours/explorer';
 import { Choices, Menu, summary } from '@/components/proyek/Menu';
 import { readScope, writeScope } from '@/lib/projectHours/scope';
 import { RingkasanTab } from '@/components/proyek/Ringkasan';
+import { LogJamTab } from '@/components/proyek/LogJam';
 import { ProjectDrawer, ProyekTab } from '@/components/proyek/Proyek';
 import { TimTab } from '@/components/proyek/Tim';
 import { TimelineTab } from '@/components/proyek/Timeline';
@@ -78,7 +79,8 @@ function Explorer({ access, name }: { access: PhAccess; name: string }) {
       {data?.upload && view && (
         <>
           <FilterBar data={data} filters={filters} set={set} tab={tab} />
-          {tab === 'ringkasan' && <RingkasanTab data={view} onOpen={setOpen} />}
+          {tab === 'ringkasan' && <RingkasanTab data={view} onOpen={setOpen} onShowLog={() => { setTab('log'); window.scrollTo({ top: 0 }); }} />}
+          {tab === 'log' && <LogJamTab data={view} onOpenProject={setOpen} onFilterPic={pic => set({ pic: filters.pic.includes(pic) ? [] : [pic] })} />}
           {tab === 'proyek' && <ProyekTab data={view} all={data} canUpload={access.can_upload} health={filters.health} setHealth={h => set({ health: h })} onOpen={setOpen} />}
           {tab === 'tim' && <TimTab data={view} />}
           {tab === 'timeline' && <TimelineTab data={view} from={filters.from} to={filters.to} />}
@@ -121,7 +123,7 @@ function FilterBar({ data, filters, set, tab }: { data: PhData; filters: Filters
         <Choices items={data.work_types.map(x => ({ value: x.slot, label: `${x.slot}. ${x.name}` }))} chosen={filters.type} onChange={v => set({ type: v })} />
       </Menu>
       <Menu label="PIC" value={summary(filters.pic)} active={filters.pic.length > 0}>
-        <Choices search items={data.pics.map(x => ({ value: x.name, label: x.name }))} chosen={filters.pic} onChange={v => set({ pic: v })} />
+        <Choices search items={allLogPics(data).map(x => ({ value: x.name, label: x.name }))} chosen={filters.pic} onChange={v => set({ pic: v })} />
       </Menu>
       {tab !== 'proyek' && <Menu label="Health" value={summary(filters.health)} active={filters.health.length > 0}>
         <Choices items={['KRITIS', 'WASPADA', 'ON TRACK', 'Belum mulai'].map(h => ({ value: h, label: h }))} chosen={filters.health} onChange={v => set({ health: v })} />

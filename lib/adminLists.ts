@@ -11,9 +11,43 @@ export function matchesQuery(fields: (string | null | undefined)[], query: strin
 }
 
 export function filterProjects<P extends Project>(projects: P[], query: string, status: ProjectStatusFilter): P[] {
-  return projects.filter(p =>
-    (status === 'all' || p.is_active === (status === 'active')) &&
-    matchesQuery([p.project_code, p.name, p.company], query));
+  const byId = new Map(projects.map(p => [p.id, p]));
+  const hasMatchingChild = new Set<string>();
+  const q = query.trim();
+  if (q) {
+    for (const p of projects) {
+      if (p.parent_project_id && matchesQuery([p.project_code, p.name, p.company], q)) {
+        hasMatchingChild.add(p.parent_project_id);
+      }
+    }
+  }
+  return projects.filter(p => {
+    if (status !== 'all' && p.is_active !== (status === 'active')) return false;
+    if (!q) return true;
+    const par = p.parent_project_id ? byId.get(p.parent_project_id) : undefined;
+    return matchesQuery([p.project_code, p.name, p.company, par?.project_code, par?.name], q) || hasMatchingChild.has(p.id);
+  });
+}
+
+// Group sub-projects / skids immediately below their parent project (sorted by project_code) for tree display.
+export function orderProjectsTree<P extends Project>(projects: P[]): { project: P; isChild: boolean; parent?: P }[] {
+  const byId = new Map(projects.map(p => [p.id, p]));
+  const kidsOf = new Map<string, P[]>();
+  const roots: P[] = [];
+  for (const p of projects) {
+    if (p.parent_project_id && byId.has(p.parent_project_id)) {
+      kidsOf.set(p.parent_project_id, [...(kidsOf.get(p.parent_project_id) ?? []), p]);
+    } else {
+      roots.push(p);
+    }
+  }
+  const out: { project: P; isChild: boolean; parent?: P }[] = [];
+  for (const r of roots) {
+    out.push({ project: r, isChild: false });
+    const kids = (kidsOf.get(r.id) ?? []).sort((a, b) => a.project_code.localeCompare(b.project_code, undefined, { numeric: true }));
+    for (const k of kids) out.push({ project: k, isChild: true, parent: r });
+  }
+  return out;
 }
 
 // IT-Ops accounts (dev access) count as admins, as everywhere else in Weave.
