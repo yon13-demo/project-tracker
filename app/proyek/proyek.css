@@ -324,8 +324,8 @@
 .ph-cg-col { display: flex; align-items: center; padding: 0 8px; border-right: 1px solid color-mix(in srgb, var(--ph-line) 65%, transparent); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ph-cg-col:last-child { border-right: 0; }
 .ph-cg-col.col-text { flex: 1 1 170px; min-width: 140px; gap: 4px; }
-.ph-cg-col.col-text.is-child { padding-left: 26px; font-weight: 500; }
-.ph-cg-col.col-pic { flex: none; width: 68px; justify-content: center; }
+.ph-cg-col.col-text.is-child { padding-left: 26px; font-weight: 500; cursor: pointer; }
+.ph-cg-col.col-pic { flex: none; width: 68px; justify-content: center; cursor: pointer; }
 .ph-cg-col.col-dt { flex: none; width: 78px; justify-content: center; font-size: 12px; color: var(--ph-muted); }
 .ph-cg-col.col-dur { flex: none; width: 56px; justify-content: flex-end; font-size: 12px; color: var(--ph-muted); }
 .ph-cg-col.col-hrs { flex: none; width: 82px; justify-content: flex-end; font-size: 12px; }

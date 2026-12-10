@@ -15,6 +15,7 @@ export type ProjectTask = {
   wbs: string; name: string; doc_type: string | null; weight: number | null; sort_order: number;
   progress: number; archived_at: string | null;
   planned_start?: string | null; planned_end?: string | null; budget_hours?: number | null;   // the plan (v12 mirrors Rencana here)
+  opening_hours?: number | null;   // baseline / historical hours outside daily work_logs (v31)
 };
 
 export type ProgressProposal = {
@@ -45,7 +46,14 @@ export function missingRequiredTask(ctx: TaskContext | undefined, d: { category:
 }
 
 export const TASK_COLUMNS = 'id,project_id,parent_id,discipline,wbs,name,doc_type,weight,sort_order,progress,archived_at,planned_start,planned_end,budget_hours';
+export const TASK_COLUMNS_WITH_OPENING = `${TASK_COLUMNS},opening_hours`;
 export const PROPOSAL_COLUMNS = 'id,task_id,user_id,log_date,from_progress,to_progress,note,status,reviewed_at,review_note,created_at';
+
+// Target opening_hours so that (logged + opening_hours) matches allocated * progress, without erasing logged hours.
+export function openingHoursTarget(allocated: number, progress: number, logged: number): number {
+  if (!(allocated > 0) || !(progress > 0)) return 0;
+  return Math.max(0, Math.round((allocated * progress - Math.max(0, logged)) * 100) / 100);
+}
 
 export const PROGRESS_STEPS = [0, 0.2, 0.5, 0.8, 1] as const;
 
@@ -55,7 +63,14 @@ export function nearestStep(p: number): number {
 
 // PostgREST returns numeric columns as numbers or strings depending on size: make them numbers.
 export function normalizeTasks(rows: unknown[] | null | undefined): ProjectTask[] {
-  return (rows ?? []).map((r: any) => ({ ...r, progress: Number(r.progress) || 0, weight: r.weight == null ? null : Number(r.weight), sort_order: Number(r.sort_order) || 0 }));
+  return (rows ?? []).map((r: any) => ({
+    ...r,
+    progress: Number(r.progress) || 0,
+    weight: r.weight == null ? null : Number(r.weight),
+    sort_order: Number(r.sort_order) || 0,
+    budget_hours: r.budget_hours == null ? null : Number(r.budget_hours),
+    opening_hours: r.opening_hours == null ? 0 : Number(r.opening_hours) || 0,
+  }));
 }
 export function normalizeProposals(rows: unknown[] | null | undefined): ProgressProposal[] {
   return (rows ?? []).map((r: any) => ({ ...r, from_progress: Number(r.from_progress) || 0, to_progress: Number(r.to_progress) || 0 }));

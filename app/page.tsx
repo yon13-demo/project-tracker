@@ -101,6 +101,7 @@ const text = {
     task: 'Tugas', noTask: 'Tanpa tugas', recentTasks: 'Terakhir dipakai', workDays: 'hari kerja', overloadDays: 'hari bentrok (> {h} jam)', overloadDaysTitle: 'Hari dengan total jam lebih dari {h} jam (BENTROK di workbook).', multiDays: 'hari multi-aktivitas', multiDaysTitle: 'Hari dengan lebih dari satu proyek/aktivitas, total tidak lebih dari {h} jam.', highLoad: 'Beban tinggi', highLoadTitle: 'Jam bulan ini lebih dari 1,25 × rata-rata semua orang.', manDay: 'man-day', manDayTitle: 'Man-day = jam ÷ {h}', perWorkType: 'Per tipe pekerjaan', colType: 'Tipe pekerjaan', colPic: 'PIC', colPeriod: 'Mulai – terakhir', colStatus: 'Status', statusDone: 'Selesai', statusRunning: 'Berjalan', statusNotStarted: 'Belum mulai', unassignedHours: '{h} jam tanpa tugas', unassignedHoursTitle: 'Jam di proyek ini yang tidak dipilih ke tugas mana pun.', holidayNational: 'Libur nasional', holidayCutiBersama: 'Cuti bersama', holidayNote: 'Tetap bisa diisi kalau hari ini bekerja.', holidayWorkDays: 'hari kerja di hari libur', holidayWorkDaysTitle: 'Hari libur nasional (atau cuti bersama) yang tetap ada jam kerja. Jamnya dihitung normal; cek lemburnya di absensi.', holidaySettings: 'Hari libur', cutiBersamaWorkday: 'Cuti bersama dihitung hari kerja', cutiBersamaWorkdayDesc: 'OFF: cuti bersama = hari libur (bawaan). ON: cuti bersama = hari kerja biasa. Libur nasional selalu hari libur. Jam yang diisi di hari libur tetap dihitung.', holidaysSynced: '{n} hari libur tahun {y} dari absensi, disinkron otomatis.', holidaysNone: 'Belum ada hari libur dari absensi. Jalankan supabase/attendance/weave-holidays.sql (absensi) dan schema-v13-holidays.sql (Weave).', archived: 'diarsipkan', optional: 'opsional', required: 'wajib', needTask: 'Pilih minimal satu tugas untuk proyek {project}.', exportLogHarian: 'Log Harian', exportLogHarianTitle: 'Export untuk sheet Log Harian (workbook Automation)', logHarianDone: '{n} baris Log Harian diekspor. Salin A2:H dari sheet Log Harian lalu tempel (Paste Values) ke Log Harian A6.', logHarianUnmapped: '{n} baris jam tanpa tipe ada di sheet Belum dipetakan.', logHarianTooMany: 'Ada {n} baris, lebih dari {max} baris yang muat di Log Harian. Pilih periode yang lebih pendek.', logHarianNoDivision: 'Belum ada orang dengan divisi Automation.',
     progressReview: 'Persetujuan progres', pendingCount: 'menunggu', progressReviewNote: 'Progres yang diusulkan engineer saat mencatat jam. Hanya progres yang disetujui yang dihitung.', approveAll: 'Setujui semua', approve: 'Setujui', reject: 'Tolak', rejectReason: 'Alasan menolak (opsional):', reviewApproved: '{n} progres disetujui.', reviewRejected: '{n} progres ditolak.',
     tasksTitle: 'Tugas', tasksNote: 'Daftar tugas per disiplin. Engineer memilih tugas saat mencatat jam dan mengusulkan progresnya; progres yang Anda atur di sini langsung disetujui.', showArchived: 'Tampilkan arsip', noTasksYet: 'belum ada tugas', addDeliverable: 'Deliverable', addTask: 'Tambah tugas', editTask: 'Ubah tugas', wbs: 'No.', taskName: 'Nama', docType: 'Dokumen', weight: 'Bobot', weightEqual: 'sama rata', moveUp: 'Naik', moveDown: 'Turun', archive: 'Arsipkan', restore: 'Pulihkan', deleteTaskConfirm: 'Hapus {name}?',
+    fillHoursLabel: 'Isi jam alokasi sesuai progres saat diubah', fillHoursHint: 'Jam awal historis = (alokasi × progres) − jam tercatat. Log harian karyawan dan bentrok tidak diubah.', fillHoursSaved: 'Progres diubah · jam awal diset {h} j (dari alokasi {alloc} j).', fillHoursNoAlloc: 'Progres diubah · tugas ini belum punya jam alokasi di Rencana/Upload.', fillProjectBtn: 'Sesuaikan jam dari progres', fillProjectHint: 'Isi jam awal untuk semua tugas yang progresnya > 0% sesuai alokasi × progres − jam tercatat.', fillProjectConfirm: 'Sesuaikan jam awal untuk {n} tugas berprogres di {project}? Jam log harian karyawan tidak berubah.', fillProjectDone: '{n} tugas disesuaikan (total {h} j jam awal).', fillProjectNone: 'Semua jam awal sudah sesuai (atau tugas belum punya jam alokasi).', openingHours: 'Jam awal (j)', openingHoursShort: 'awal', openingHoursHint: 'Jam historis/awal di luar log harian Weave (masuk ke Utilization Project Hours & TV).', openingHoursSaved: 'Jam awal disimpan ({h} j).',
     tasksWorked: 'Tugas yang dikerjakan', addTaskToEntry: '+ Pilih tugas…', addAnotherTask: '+ Tambah tugas lain…', removeTask: 'Hapus tugas', taskHours: 'Jam tugas',
     taskHoursSum: 'Rincian jam: {sum} dari {total} jam · {rest} jam tanpa rincian', taskHoursOver: 'Rincian jam {sum} lebih dari {total} jam di baris ini', taskHoursOverAlert: 'Jumlah jam per tugas lebih dari jam proyeknya. Kurangi rincian jam tugas atau tambah jam proyek.', taskHoursInvalid: 'Jam tugas harus angka 0 atau lebih.', unsplit: 'tanpa rincian',
     openDashboard: 'Buka dashboard TV',
@@ -180,6 +181,7 @@ const text = {
     task: 'Task', noTask: 'No task', recentTasks: 'Recently used', workDays: 'work days', overloadDays: 'overload days (> {h} h)', overloadDaysTitle: 'Days with more than {h} hours in total (BENTROK in the workbook).', multiDays: 'multi-activity days', multiDaysTitle: 'Days on more than one project/activity, {h} hours or less in total.', highLoad: 'High load', highLoadTitle: 'Hours this month are more than 1.25 x the average of everyone.', manDay: 'man-day', manDayTitle: 'Man-day = hours / {h}', perWorkType: 'Per work type', colType: 'Work type', colPic: 'PIC', colPeriod: 'First – last', colStatus: 'Status', statusDone: 'Done', statusRunning: 'In progress', statusNotStarted: 'Not started', unassignedHours: '{h} h without a task', unassignedHoursTitle: 'Hours on this project not assigned to any task.', holidayNational: 'Public holiday', holidayCutiBersama: 'Cuti bersama', holidayNote: 'You can still log hours if you worked today.', holidayWorkDays: 'days worked on a holiday', holidayWorkDaysTitle: 'Public holidays (or cuti bersama) with hours logged. The hours count as normal; check overtime in attendance.', holidaySettings: 'Holidays', cutiBersamaWorkday: 'Count cuti bersama as workdays', cutiBersamaWorkdayDesc: 'OFF: cuti bersama is a day off (default). ON: cuti bersama is a normal workday. Public holidays are always days off. Hours logged on a holiday always count.', holidaysSynced: '{n} holidays in {y} from attendance, synced automatically.', holidaysNone: 'No holidays from attendance yet. Run supabase/attendance/weave-holidays.sql (attendance) and schema-v13-holidays.sql (Weave).', archived: 'archived', optional: 'optional', required: 'required', needTask: 'Pick at least one task for project {project}.', exportLogHarian: 'Log Harian', exportLogHarianTitle: 'Export for the Log Harian sheet (Automation workbook)', logHarianDone: '{n} Log Harian rows exported. Copy A2:H from the Log Harian sheet and paste (Paste Values) into Log Harian A6.', logHarianUnmapped: '{n} rows of hours without a work type are in the Belum dipetakan sheet.', logHarianTooMany: '{n} rows, more than the {max} rows Log Harian holds. Pick a shorter period.', logHarianNoDivision: 'Nobody has the Automation division yet.',
     progressReview: 'Progress approval', pendingCount: 'pending', progressReviewNote: 'Progress engineers proposed while logging hours. Only approved progress counts.', approveAll: 'Approve all', approve: 'Approve', reject: 'Reject', rejectReason: 'Reason for rejecting (optional):', reviewApproved: '{n} progress approved.', reviewRejected: '{n} progress rejected.',
     tasksTitle: 'Tasks', tasksNote: 'Task list per discipline. Engineers pick a task when logging hours and propose its progress; progress you set here is approved right away.', showArchived: 'Show archived', noTasksYet: 'no tasks yet', addDeliverable: 'Deliverable', addTask: 'Add task', editTask: 'Edit task', wbs: 'No.', taskName: 'Name', docType: 'Document', weight: 'Weight', weightEqual: 'equal', moveUp: 'Move up', moveDown: 'Move down', archive: 'Archive', restore: 'Restore', deleteTaskConfirm: 'Delete {name}?',
+    fillHoursLabel: 'Fill allocated hours to match progress on change', fillHoursHint: 'Historical opening hours = (allocated × progress) − logged hours. Daily employee logs stay untouched.', fillHoursSaved: 'Progress updated · opening hours set to {h} h (of {alloc} h allocated).', fillHoursNoAlloc: 'Progress updated · this task has no allocated hours in Rencana/Upload yet.', fillProjectBtn: 'Sync hours from progress', fillProjectHint: 'Fill opening hours for all progressed tasks as allocated × progress − logged hours.', fillProjectConfirm: 'Sync opening hours for {n} progressed tasks in {project}? Employee daily logs stay untouched.', fillProjectDone: '{n} tasks updated (total {h} h opening hours).', fillProjectNone: 'All opening hours are already in sync (or tasks have no allocated hours).', openingHours: 'Opening (h)', openingHoursShort: 'open', openingHoursHint: 'Historical opening hours outside Weave daily logs (counted in Project Hours & TV utilization).', openingHoursSaved: 'Opening hours saved ({h} h).',
     tasksWorked: 'Tasks worked on', addTaskToEntry: '+ Pick a task…', addAnotherTask: '+ Add another task…', removeTask: 'Remove task', taskHours: 'Task hours',
     taskHoursSum: 'Split: {sum} of {total} h · {rest} h not split', taskHoursOver: 'Task hours {sum} are more than the {total} h of this line', taskHoursOverAlert: 'Task hours add up to more than the project hours. Lower the task hours or raise the project hours.', taskHoursInvalid: 'Task hours must be a number, 0 or more.', unsplit: 'not split',
     openDashboard: 'Open TV dashboard',
@@ -1502,14 +1504,78 @@ function AdminView({
     }).filter((x: any) => x.hours < lowLimit);
   }, [users, workLogs, last7Days, lowLimit]);
 
+  const pendingCount = useMemo(() => tasks.proposals.filter(p => p.status === 'pending').length, [tasks.proposals]);
   const visibleEmployeeUsers = users.filter((u: Profile) => !(u.email && isProtectedDomain(u.email)) && (!isDeveloperEmail(u.email) || Boolean(u.dev_access)));
+
+  const sections = useMemo(() => {
+    const items: { id: string; label: string; badge?: number; warn?: boolean }[] = [
+      { id: 'admin-rekapan', label: t.records },
+    ];
+    if (tasks.enabled && pendingCount > 0) {
+      items.push({ id: 'admin-persetujuan', label: t.progressReview, badge: pendingCount, warn: true });
+    }
+    items.push({ id: 'admin-proyek', label: t.projectList, badge: projects.length });
+    if (manualGroups.length > 0) {
+      items.push({ id: 'admin-manual', label: t.manualProjects, badge: manualGroups.length, warn: true });
+    }
+    items.push(
+      { id: 'admin-karyawan', label: t.userList, badge: visibleEmployeeUsers.length },
+      { id: 'admin-pengaturan', label: t.adminSettings },
+    );
+    return items;
+  }, [t, tasks.enabled, pendingCount, projects.length, manualGroups.length, visibleEmployeeUsers.length]);
+
+  const [activeSection, setActiveSection] = useState('admin-rekapan');
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const els = sections.map(s => document.getElementById(s.id)).filter((el): el is HTMLElement => Boolean(el));
+    if (!els.length) return;
+    const io = new IntersectionObserver(
+      entries => {
+        const vis = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (vis[0]?.target.id) setActiveSection(vis[0].target.id);
+      },
+      { rootMargin: '-76px 0px -55% 0px', threshold: 0 },
+    );
+    els.forEach(el => io.observe(el));
+    return () => io.disconnect();
+  }, [sections]);
+
+  function jumpTo(id: string) {
+    setActiveSection(id);
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
   return (
     <div className="admin-view">
       <HoursHero t={t} lang={lang} logs={workLogs} totalHours={totalHours} projectCount={projects.length} peopleCount={visibleEmployeeUsers.length} tasks={tasks.enabled ? tasks.tasks : undefined} offDays={offDays} />
 
+      <nav className="admin-jumpbar" aria-label={lang === 'id' ? 'Navigasi bagian admin' : 'Admin sections'}>
+        <div className="admin-jumpbar-links">
+          {sections.map(s => (
+            <button
+              key={s.id}
+              type="button"
+              className={`admin-jump-btn${activeSection === s.id ? ' active' : ''}${s.warn ? ' warn' : ''}`}
+              onClick={() => jumpTo(s.id)}
+            >
+              <span>{s.label}</span>
+              {s.badge != null && <b className="admin-jump-badge">{s.badge}</b>}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="admin-jump-top"
+          title={lang === 'id' ? 'Kembali ke atas' : 'Back to top'}
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        >
+          ↑
+        </button>
+      </nav>
+
       {/* Records */}
-      <div className="admin-section records-section">
+      <div id="admin-rekapan" className="admin-section records-section admin-anchor">
         <div className="section-header">
           <h2>{t.records} <span className="records-count">{records.length} {t.entriesCount} · {Math.round(records.reduce((s: number, r: WorkLog) => s + (r.hours || 0), 0) * 10) / 10} {t.hoursUnit}</span></h2>
           <div className="section-actions">
@@ -1583,25 +1649,43 @@ function AdminView({
       </div>
 
       {tasks.enabled && (
-        <ProgressReviewList t={t} lang={lang} proposals={tasks.proposals} tasks={tasks.tasks} projects={projects} workLogs={workLogs}
-          userName={(id: string) => users.find((u: Profile) => u.id === id)?.full_name || '—'} onReview={tasks.review} />
+        <div id="admin-persetujuan" className="admin-anchor">
+          <ProgressReviewList t={t} lang={lang} proposals={tasks.proposals} tasks={tasks.tasks} projects={projects} workLogs={workLogs}
+            userName={(id: string) => users.find((u: Profile) => u.id === id)?.full_name || '—'} onReview={tasks.review} />
+        </div>
       )}
-      <ProjectList t={t} projects={projects} onCreate={onCreate} onEdit={onEdit} onToggleActive={onToggleActive} onDelete={onDelete}
-        onTasks={tasks.enabled ? (p: Project) => setTasksProjectId(id => (id === p.id ? null : p.id)) : undefined}
-        progressOf={tasks.enabled ? (p: Project) => progressByProject.get(p.id) ?? null : undefined}
-        tasksOf={tasks.enabled ? (p: Project) => tasks.tasks.filter(x => x.project_id === p.id) : undefined} />
+      <div id="admin-proyek" className="admin-anchor">
+        <ProjectList t={t} projects={projects} onCreate={onCreate} onEdit={onEdit} onToggleActive={onToggleActive} onDelete={onDelete}
+          onTasks={tasks.enabled ? (p: Project) => {
+            setTasksProjectId(id => {
+              const next = id === p.id ? null : p.id;
+              if (next) setTimeout(() => document.getElementById('admin-proyek-tasks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+              return next;
+            });
+          } : undefined}
+          progressOf={tasks.enabled ? (p: Project) => progressByProject.get(p.id) ?? null : undefined}
+          tasksOf={tasks.enabled ? (p: Project) => tasks.tasks.filter(x => x.project_id === p.id) : undefined} />
+      </div>
       {tasks.enabled && tasksProject && (
-        <ProjectTasksPanel t={t} project={tasksProject} tasks={tasks.tasks} pendingByTask={pendingByTask} loggedTaskIds={loggedTaskIds}
-          onSave={tasks.saveTask} onReorder={tasks.reorder} onDelete={tasks.deleteTask} onSetProgress={tasks.setProgress}
-          onClose={() => setTasksProjectId(null)} />
+        <div id="admin-proyek-tasks" className="admin-anchor">
+          <ProjectTasksPanel t={t} project={tasksProject} tasks={tasks.tasks} pendingByTask={pendingByTask} loggedTaskIds={loggedTaskIds}
+            openingHoursEnabled={tasks.openingHoursEnabled}
+            onSave={tasks.saveTask} onReorder={tasks.reorder} onDelete={tasks.deleteTask} onSetProgress={tasks.setProgress}
+            onSetOpeningHours={tasks.setOpeningHours} onFillOpeningHours={tasks.fillProjectOpeningHours}
+            onClose={() => setTasksProjectId(null)} />
+        </div>
       )}
-      <ManualProjectList t={t} groups={manualGroups} projects={projects} onMerge={onMergeManual} />
+      <div id="admin-manual" className="admin-anchor">
+        <ManualProjectList t={t} groups={manualGroups} projects={projects} onMerge={onMergeManual} />
+      </div>
 
-      <EmployeeList t={t} users={visibleEmployeeUsers} currentId={currentProfile?.id} isLocked={(u: Profile) => Boolean(u.dev_access) && !isDeveloperEmail(u.email)}
-        onAddUser={onAddUser} onEditUser={onEditUser} onDeleteUser={onDeleteUser} onUpdateRole={onUpdateRole} />
+      <div id="admin-karyawan" className="admin-anchor">
+        <EmployeeList t={t} users={visibleEmployeeUsers} currentId={currentProfile?.id} isLocked={(u: Profile) => Boolean(u.dev_access) && !isDeveloperEmail(u.email)}
+          onAddUser={onAddUser} onEditUser={onEditUser} onDeleteUser={onDeleteUser} onUpdateRole={onUpdateRole} />
+      </div>
 
       {/* Admin tools */}
-      <div className="admin-section">
+      <div id="admin-pengaturan" className="admin-section admin-anchor">
         <div className="section-header">
           <h2 style={{ fontSize: 14, color: 'var(--muted)' }}>{t.adminSettings}</h2>
           <div className="section-actions">

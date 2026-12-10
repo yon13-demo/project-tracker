@@ -7,6 +7,7 @@ export type PpTask = {
   progress: number; type_slot: number | null; mode: string | null; constraint: string | null; constraint_date: string | null;
   plan_start: string | null; plan_finish: string | null; allocated: number | null;
   base_start: string | null; base_finish: string | null; base_hours: number | null;
+  opening_hours?: number | null;
   hours: number; first_log: string | null; last_log: string | null; pending: number | null;
   pics: string[]; last_pic: string | null; signals: string[];
 };

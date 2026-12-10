@@ -4,17 +4,20 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { showAlert, showStatus } from '@/lib/notify';
 import {
-  PROPOSAL_COLUMNS, TASK_COLUMNS, divisionToDiscipline, normalizeProposals, normalizeTasks, proposalDiff,
+  PROPOSAL_COLUMNS, TASK_COLUMNS, TASK_COLUMNS_WITH_OPENING, divisionToDiscipline, normalizeProposals, normalizeTasks, proposalDiff,
   type Discipline, type ProgressProposal, type ProjectTask, type ProposalEntry,
 } from '@/lib/tasks';
 import type { TaskDraft } from './ProjectTasksPanel';
 
 export type TasksApi = ReturnType<typeof useProjectTasks>;
 
-// Project tasks and progress proposals (schema v7 + v8). `enabled` stays false until both are run,
-// so the app keeps working without it.
+const fmtH = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
+
+// Project tasks and progress proposals (schema v7 + v8; optional opening_hours from v31).
+// `enabled` stays false until v7 + v8 are run, so the app keeps working without it.
 export function useProjectTasks(userId: string | null, isAdmin: boolean, t: any) {
   const [enabled, setEnabled] = useState(false);
+  const [openingHoursEnabled, setOpeningHoursEnabled] = useState(false);
   const [tasks, setTasks] = useState<ProjectTask[]>([]);
   const [proposals, setProposals] = useState<ProgressProposal[]>([]);
   const [preferred, setPreferred] = useState<Discipline | null>(null);
@@ -33,12 +36,19 @@ export function useProjectTasks(userId: string | null, isAdmin: boolean, t: any)
 
   const reload = useCallback(async () => {
     if (!userId) return;
-    // Needs both schema v7 (project_tasks) and v8 (work_logs.tasks).
-    const [res, prof, cols] = await Promise.all([
-      supabase.from('project_tasks').select(TASK_COLUMNS),
+    // Needs both schema v7 (project_tasks) and v8 (work_logs.tasks); opening_hours (v31) falls back gracefully.
+    const [resWithOpening, prof, cols] = await Promise.all([
+      supabase.from('project_tasks').select(TASK_COLUMNS_WITH_OPENING),
       supabase.from('profiles').select('division').eq('id', userId).maybeSingle(),
       supabase.from('work_logs').select('tasks').limit(1),
     ]);
+    let res: { data: unknown[] | null; error: { message?: string } | null } = resWithOpening;
+    let hasOpening = !resWithOpening.error;
+    if (resWithOpening.error && /opening_hours/i.test(resWithOpening.error.message ?? '')) {
+      res = await supabase.from('project_tasks').select(TASK_COLUMNS);
+      hasOpening = false;
+    }
+    setOpeningHoursEnabled(hasOpening);
     setEnabled(!res.error && !cols.error);
     if (res.error || cols.error) return;
     setTasks(normalizeTasks(res.data));
@@ -71,7 +81,7 @@ export function useProjectTasks(userId: string | null, isAdmin: boolean, t: any)
 
   // ─── Admin ───
   async function saveTask(draft: TaskDraft): Promise<boolean> {
-    const { id, ...fields } = draft;
+    const { id, opening_hours: _oh, ...fields } = draft;
     const { error } = id
       ? await supabase.from('project_tasks').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', id)
       : await supabase.from('project_tasks').insert(fields);
@@ -91,9 +101,46 @@ export function useProjectTasks(userId: string | null, isAdmin: boolean, t: any)
     if (error) showAlert(error.message);
     await reload();
   }
-  async function setProgress(task: ProjectTask, progress: number) {
-    const { error } = await supabase.rpc('set_task_progress', { p_task: task.id, p_progress: progress });
-    if (error) showAlert(error.message);
+  async function setProgress(task: ProjectTask, progress: number, fillHours = false) {
+    const params: Record<string, unknown> = openingHoursEnabled
+      ? { p_task: task.id, p_progress: progress, p_fill_hours: fillHours }
+      : { p_task: task.id, p_progress: progress };
+    const { data, error } = await supabase.rpc('set_task_progress', params);
+    if (error) {
+      showAlert(error.message);
+      await reload();
+      return;
+    }
+    if (fillHours && openingHoursEnabled && data && typeof data === 'object') {
+      const d = data as { opening_hours?: number; allocated?: number | null };
+      const alloc = Number(d.allocated ?? 0);
+      const oh = Number(d.opening_hours ?? 0);
+      if (alloc > 0) {
+        showStatus(t.fillHoursSaved.replace('{h}', fmtH(oh)).replace('{alloc}', fmtH(alloc)));
+      } else {
+        showStatus(t.fillHoursNoAlloc);
+      }
+    }
+    await reload();
+  }
+  async function setOpeningHours(task: ProjectTask, hours: number): Promise<boolean> {
+    const { error } = await supabase.rpc('set_task_opening_hours', { p_task: task.id, p_hours: hours });
+    if (error) { showAlert(error.message); return false; }
+    showStatus(t.openingHoursSaved.replace('{h}', fmtH(hours)));
+    await reload();
+    return true;
+  }
+  async function fillProjectOpeningHours(projectId: string) {
+    const { data, error } = await supabase.rpc('fill_project_opening_hours', { p_project: projectId });
+    if (error) { showAlert(error.message); return; }
+    const d = (data ?? {}) as { updated?: number; skipped?: number; total_opening_hours?: number };
+    const updated = Number(d.updated ?? 0);
+    const total = Number(d.total_opening_hours ?? 0);
+    if (updated > 0) {
+      showStatus(t.fillProjectDone.replace('{n}', String(updated)).replace('{h}', fmtH(total)));
+    } else {
+      showStatus(t.fillProjectNone);
+    }
     await reload();
   }
   async function review(ids: string[], approve: boolean, note: string) {
@@ -103,5 +150,8 @@ export function useProjectTasks(userId: string | null, isAdmin: boolean, t: any)
     await reload();
   }
 
-  return { enabled, tasks, proposals, preferred, reload, saveDayProposals, saveTask, reorder, deleteTask, setProgress, review };
+  return {
+    enabled, openingHoursEnabled, tasks, proposals, preferred, reload,
+    saveDayProposals, saveTask, reorder, deleteTask, setProgress, setOpeningHours, fillProjectOpeningHours, review,
+  };
 }

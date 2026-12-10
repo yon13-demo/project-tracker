@@ -20,13 +20,13 @@ import {
 } from 'react';
 import { ChevronDown, ChevronRight, Scissors } from 'lucide-react';
 import { addDays, fmtDate } from '@/lib/projectHours/explorer';
-import { isoDay, lastDay, workdaysBetween, type GanttLink, type GanttRow, type TeamMember } from '@/lib/projectHours/rencana';
+import { isoDay, lastDay, taskDisplayLabel, workdaysBetween, type GanttLink, type GanttRow, type TeamMember } from '@/lib/projectHours/rencana';
 import { capacity, cellLoad, isWorkday, peak, type Loads } from '@/lib/projectHours/rencanaLoad';
 import { finishFromStart, shiftWorkdays, taskWorkdays } from '@/lib/projectHours/rencanaSchedule';
 import { moveTo, pausesOf, resizeTo, workDaysOf } from '@/lib/projectHours/rencanaSplit';
 import { buildTimeline, dateToX, xToDate, type ZoomLevel } from '@/lib/projectHours/rencanaTimeline';
 import { hoursCells, offDayReason, progressDate } from '@/lib/projectHours/rencanaView';
-import { initials, type DisplayRow, type GroupMode } from './layout';
+import { groupIdOfTask, initials, type DisplayRow, type GroupMode } from './layout';
 import { SIGNAL_LABEL, type Signal } from './TaskEditor';
 
 const ROW_H = 38;
@@ -172,12 +172,25 @@ const CustomGantt = forwardRef<CustomGanttHandle, Props>(function CustomGantt(pr
   const [selectedLink, setSelectedLink] = useState<{ link: GanttLink; x: number; y: number } | null>(null);
   const [cutAnim, setCutAnim] = useState<{ rowId: string; left: number; top: number; width: number } | null>(null);
   const dragEndedAt = useRef(0);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingScrollRef = useRef<{ rowId: string; atIso?: string } | null>(null);
 
   const rowIndexMap = useMemo(() => {
     const m = new Map<string, number>();
     displayRows.forEach((r, i) => m.set(r.id, i));
     return m;
   }, [displayRows]);
+
+  const rowIndexMapRef = useRef(rowIndexMap);
+  rowIndexMapRef.current = rowIndexMap;
+  const tlRef = useRef(tl);
+  tlRef.current = tl;
+  const allTasksRef = useRef(allTasks);
+  allTasksRef.current = allTasks;
+  const groupRef = useRef(group);
+  groupRef.current = group;
+  const membersRef = useRef(members);
+  membersRef.current = members;
 
   // Synchronized scrolling: tlBody is canonical for both X (header + histogram) and Y (grid + hours)
   const syncFromTimeline = useCallback(() => {
@@ -216,44 +229,81 @@ const CustomGantt = forwardRef<CustomGanttHandle, Props>(function CustomGantt(pr
   // Keep bottom histogram horizontally synced when toggled on or zoomed
   useEffect(() => { syncFromTimeline(); }, [loadOn, hoursPanel, zoom, syncFromTimeline]);
 
+  const flashRow = useCallback((rowId: string) => {
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    setFlashRowId(null);
+    requestAnimationFrame(() => {
+      setFlashRowId(rowId);
+      flashTimerRef.current = setTimeout(() => setFlashRowId(cur => (cur === rowId ? null : cur)), 1500);
+    });
+  }, []);
+
+  const performScrollToRow = useCallback((rowId: string, atIso?: string, opts?: { vertical?: boolean }): boolean => {
+    const idx = rowIndexMapRef.current.get(rowId);
+    const tb = tlBodyRef.current;
+    if (idx == null || !tb) return false;
+    const curTl = tlRef.current;
+    const task = allTasksRef.current.find(t => String(t.id) === rowId);
+    if (opts?.vertical !== false) {
+      const maxTop = Math.max(0, tb.scrollHeight - tb.clientHeight);
+      tb.scrollTop = Math.max(0, Math.min(maxTop, idx * ROW_H - tb.clientHeight / 2 + ROW_H / 2));
+    }
+    const xIso = atIso ?? (task && !task.unscheduled ? isoDay(task.start_date) ?? lastDay(task.end_date) : null);
+    if (xIso) {
+      const maxLeft = Math.max(0, tb.scrollWidth - tb.clientWidth);
+      const pad = Math.min(180, Math.round(tb.clientWidth * 0.22));
+      tb.scrollLeft = Math.max(0, Math.min(maxLeft, dateToX(curTl.start, xIso, curTl.pxPerDay) - pad));
+    }
+    syncFromTimeline();
+    requestAnimationFrame(() => syncFromTimeline());
+    flashRow(rowId);
+    return true;
+  }, [syncFromTimeline, flashRow]);
+
+  // Complete a deferred scroll once a collapsed group finishes expanding and re-rendering.
+  useEffect(() => {
+    const p = pendingScrollRef.current;
+    if (!p) return;
+    if (performScrollToRow(p.rowId, p.atIso)) {
+      pendingScrollRef.current = null;
+    }
+  }, [displayRows, rowIndexMap, tl, performScrollToRow]);
+
   useImperativeHandle(ref, () => ({
     scrollToDate(iso: string, offsetPx = 120) {
       const tb = tlBodyRef.current;
       if (!tb) return;
-      const x = dateToX(tl.start, iso, tl.pxPerDay);
-      tb.scrollLeft = Math.max(0, x - offsetPx);
+      const curTl = tlRef.current;
+      const x = dateToX(curTl.start, iso, curTl.pxPerDay);
+      tb.scrollLeft = Math.max(0, Math.min(Math.max(0, tb.scrollWidth - tb.clientWidth), x - offsetPx));
       syncFromTimeline();
     },
     scrollToRow(rowId: string, atIso?: string) {
-      // Find row's group and expand if collapsed
-      const task = allTasks.find(t => String(t.id) === rowId);
-      if (task?.parent) onExpandGroup(String(task.parent));
-      setTimeout(() => {
-        const idx = rowIndexMap.get(rowId);
-        const tb = tlBodyRef.current;
-        if (tb && idx != null) {
-          tb.scrollTop = Math.max(0, idx * ROW_H - tb.clientHeight / 2 + ROW_H / 2);
-          const xIso = atIso ?? (task ? isoDay(task.start_date) : null);
-          if (xIso) tb.scrollLeft = Math.max(0, dateToX(tl.start, xIso, tl.pxPerDay) - 160);
-          syncFromTimeline();
-        }
-        setFlashRowId(rowId);
-        setTimeout(() => setFlashRowId(cur => (cur === rowId ? null : cur)), 1500);
-      }, 40);
+      const task = allTasksRef.current.find(t => String(t.id) === rowId);
+      if (task) {
+        const gid = groupIdOfTask(task, groupRef.current, membersRef.current);
+        if (gid) onExpandGroup(gid);
+      }
+      if (!performScrollToRow(rowId, atIso)) {
+        pendingScrollRef.current = { rowId, atIso };
+      } else {
+        pendingScrollRef.current = null;
+      }
     },
     getTimelineWidth() {
       return tlBodyRef.current?.clientWidth ?? 900;
     },
     playCutAnimation(rowId: string, atIso: string, untilIso: string) {
       if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      const idx = rowIndexMap.get(rowId);
+      const idx = rowIndexMapRef.current.get(rowId);
       if (idx == null) return;
-      const left = dateToX(tl.start, atIso, tl.pxPerDay);
-      const width = Math.max(4, dateToX(tl.start, untilIso, tl.pxPerDay) - left);
+      const curTl = tlRef.current;
+      const left = dateToX(curTl.start, atIso, curTl.pxPerDay);
+      const width = Math.max(4, dateToX(curTl.start, untilIso, curTl.pxPerDay) - left);
       setCutAnim({ rowId, left, top: idx * ROW_H + BAR_TOP - 3, width });
       setTimeout(() => setCutAnim(null), 1150);
     },
-  }), [tl, allTasks, rowIndexMap, onExpandGroup, syncFromTimeline]);
+  }), [onExpandGroup, performScrollToRow, syncFromTimeline]);
 
   // Off-day shading bands (for Hari & Minggu zooms)
   const offBands = useMemo(() => {
@@ -333,7 +383,7 @@ const CustomGantt = forwardRef<CustomGanttHandle, Props>(function CustomGantt(pr
       window.removeEventListener('pointerup', onUp);
       setDrag(null);
       if (latest.lockedHit && dl) {
-        onMessage({ kind: 'error', text: `${row.project} · ${row.text}: terkunci di tenggatnya (${fmtDate(dl)}).` });
+        onMessage({ kind: 'error', text: `${taskDisplayLabel(row)}: terkunci di tenggatnya (${fmtDate(dl)}).` });
       }
       if (latest.moved && (latest.curStart !== latest.origStart || latest.curFinish !== latest.origFinish)) {
         dragEndedAt.current = Date.now();
@@ -639,8 +689,8 @@ const CustomGantt = forwardRef<CustomGanttHandle, Props>(function CustomGantt(pr
                     onDragLeave={() => setDropRowId(cur => (cur === tid ? null : cur))}
                     onDrop={e => onRowDrop(e, t)}
                   >
-                    <div className="ph-cg-col col-text is-child" title={t.text}>{t.text}</div>
-                    <div className="ph-cg-col col-pic">
+                    <div className="ph-cg-col col-text is-child" title={`${t.text} — klik untuk gulir ke bar`} onClick={() => performScrollToRow(tid, undefined, { vertical: false })}>{t.text}</div>
+                    <div className="ph-cg-col col-pic" onClick={() => performScrollToRow(tid, undefined, { vertical: false })}>
                       {t.assigned?.length ? (
                         <span className="ph-pics" title={picText(t)} aria-label={`PIC: ${picText(t)}`}>
                           {t.assigned.slice(0, 3).map(id => (

@@ -34,6 +34,14 @@ export type DisplayRow =
 
 export const NO_LANE = '_none';
 
+/** Return the DisplayRow group id containing `task` for any grouping mode (used to expand before scrolling). */
+export function groupIdOfTask(task: GanttRow, group: GroupMode, members: TeamMember[]): string | null {
+  if (group === 'proyek') return task.parent && String(task.parent) !== '0' ? String(task.parent) : null;
+  if (group === 'tim') return `grp:tim:${laneOf(task, members) || NO_LANE}`;
+  if (group === 'tipe') return task.slot != null ? `grp:tipe:${task.slot}` : null;
+  return `grp:health:${task.health}`;
+}
+
 export const initials = (s: string) =>
   s
     .split(/\s+/)

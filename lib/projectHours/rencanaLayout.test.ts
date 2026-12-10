@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays } from './explorer';
 import type { GanttRow } from './rencana';
-import { buildDisplayRows, timelineBounds } from '@/components/proyek/rencana/layout';
+import { buildDisplayRows, groupIdOfTask, timelineBounds } from '@/components/proyek/rencana/layout';
 
 const d = (iso: string) => new Date(`${iso}T00:00:00`);
 const projRow = (id: string, name: string, pid: string): GanttRow => ({
@@ -52,5 +52,14 @@ describe('rencana layout — buildDisplayRows & timelineBounds', () => {
     const b = timelineBounds([taskRow('t1', 'p1', 1, '2026-12-10', '2026-12-20')], [], '2026-12-10');
     expect(b.start).toBe('2026-11-26');
     expect(b.end).toBe('2027-03-20');
+  });
+
+  it('resolves groupIdOfTask across all grouping modes for scroll-to-row expansion', () => {
+    const t = taskRow('p1t1', 'p1', 2, '2026-12-01', '2026-12-05', ['u1']);
+    expect(groupIdOfTask(t, 'proyek', members)).toBe('p1');
+    expect(groupIdOfTask(t, 'tim', members)).toBe('grp:tim:u1');
+    expect(groupIdOfTask(t, 'tipe', members)).toBe('grp:tipe:2');
+    expect(groupIdOfTask(t, 'status', members)).toBe('grp:health:WASPADA');
+    expect(groupIdOfTask({ ...t, parent: 0 }, 'proyek', members)).toBeNull();
   });
 });
