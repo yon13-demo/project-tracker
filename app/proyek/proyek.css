@@ -203,6 +203,30 @@
 .ph-table .bad { color: var(--ph-red); font-weight: 600; }
 .ph-table .good { color: var(--ph-green); font-weight: 600; }
 
+/* ── Compact inline status & Schedule Pace (Plan % vs Actual) ── */
+.ph-st-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 2px; font-size: 12px; line-height: 1.25; }
+.ph-st-mini { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; white-space: nowrap; }
+.ph-st-mini i { width: 7px; height: 7px; border-radius: 50%; background: var(--ph-grey); flex-shrink: 0; }
+.ph-st-mini.ok { color: var(--ph-green); } .ph-st-mini.ok i { background: var(--ph-green); }
+.ph-st-mini.run { color: var(--ph-blue); } .ph-st-mini.run i { background: var(--ph-blue); }
+.ph-st-mini.bad { color: var(--ph-red); } .ph-st-mini.bad i { background: var(--ph-red); }
+.ph-st-mini.todo { color: var(--ph-muted); }
+.ph-plan-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 1.25; flex-wrap: wrap; }
+.ph-plan-line strong { color: var(--ph-ink); font-variant-numeric: tabular-nums; }
+.ph-hero .ph-plan-line strong { color: var(--ph-on-ink); }
+.ph-pace-tag { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ph-pace-tag.ok { background: color-mix(in srgb, var(--ph-green) 14%, transparent); color: var(--ph-green); }
+.ph-pace-tag.warn { background: color-mix(in srgb, var(--ph-amber) 18%, transparent); color: color-mix(in srgb, var(--ph-amber) 75%, var(--ph-ink)); }
+.ph-pace-tag.bad { background: color-mix(in srgb, var(--ph-red) 15%, transparent); color: var(--ph-red); }
+.ph-pace-tag.muted { background: var(--ph-card-2); color: var(--ph-muted); }
+.ph-hero .ph-pace-tag.warn { color: var(--ph-amber); }
+.ph-pace-dh { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ph-pace-dh.ok { color: var(--ph-green); }
+.ph-pace-dh.warn { color: color-mix(in srgb, var(--ph-amber) 78%, var(--ph-ink)); }
+.ph-pace-dh.bad { color: var(--ph-red); }
+.ph-pace-dh.muted { color: var(--ph-muted); }
+:root[data-theme="dark"] .ph-pace-tag.warn, :root[data-theme="dark"] .ph-pace-dh.warn { color: var(--ph-amber); }
+
 /* ── Drawer ── */
 .ph-scrim { position: fixed; inset: 0; background: #0a0a0a59; z-index: 40; animation: ph-fade .3s var(--ph-ease); }
 .ph-drawer { position: fixed; top: 10px; right: 10px; bottom: 10px; width: min(640px, calc(100vw - 20px)); z-index: 41; overflow-y: auto;

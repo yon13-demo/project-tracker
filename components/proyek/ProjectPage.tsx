@@ -12,6 +12,7 @@ import {
   DISCIPLINE_LABEL, SIGNAL_LABEL, typeShortOf, otherRows, projectSummary, rolledHours, taskStatus, timelineScale, typeRows, weekGrid,
   type PpData, type PpTask,
 } from '@/lib/projectHours/project';
+import { PACE_CRIT, PACE_WARN, fmtSignedHours, fmtSignedPct, paceBadge, planPace, projectPlanPace } from '@/lib/projectHours/schedulePace';
 import { Bar, Ring, Status } from './ui';
 import { MppImport } from './MppImport';
 
@@ -46,7 +47,9 @@ function Loaded({ d, busy, reload, canPlan, division }: { d: PpData; busy: boole
   const s = useMemo(() => projectSummary(d), [d]);
   const hours = useMemo(() => rolledHours(d.tasks), [d.tasks]);
   const types = typeRows(d.tasks), others = otherRows(d.tasks);
-  const status = !d.project.active ? 'Nonaktif' : s.progress != null && s.progress >= 1 ? 'Selesai' : s.late ? 'Terlambat' : 'Aktif';
+  const pcP = useMemo(() => projectPlanPace(types, d.today, s.progress ?? 0), [types, d.today, s.progress]);
+  const paceToneP = !pcP.hasPlan ? 'muted' : (pcP.varPct ?? 0) < PACE_CRIT ? 'bad' : (pcP.varPct ?? 0) < PACE_WARN ? 'warn' : 'ok';
+  const status = !d.project.active ? 'Nonaktif' : s.progress != null && s.progress >= 1 ? 'Selesai' : (s.late || pcP.behindCrit > 0) ? 'Terlambat' : 'Aktif';
   const used = s.allocated > 0 ? s.used / s.allocated : null;
   const divLabel = PH_DISCIPLINES[division].shortLabel;
   return (
@@ -69,7 +72,15 @@ function Loaded({ d, busy, reload, canPlan, division }: { d: PpData; busy: boole
           <span className="ph-kpi-label">Progress</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             <Ring value={s.progress ?? 0} size={68} stroke={7} label={pct(s.progress)} />
-            <span className="ph-kpi-value">{fmtNum(s.earned)} <small>/ {fmtNum(s.allocated)} h</small></span>
+            <div>
+              <span className="ph-kpi-value">{fmtNum(s.earned)} <small>/ {fmtNum(s.allocated)} h</small></span>
+              {pcP.hasPlan && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, fontSize: 12.5 }}>
+                  <span className="ph-muted">Plan <b>{pct(pcP.planPct)}</b>{s.allocated > 0 ? ` (${fmtNum(Math.round(pcP.planHours))} h)` : ''}</span>
+                  <span className={`ph-pace-tag ${paceToneP}`}>{fmtSignedPct(pcP.varPct ?? 0)}{s.allocated > 0 ? ` · ${fmtSignedHours(pcP.varHours)}` : ''}</span>
+                </div>
+              )}
+            </div>
           </div>
           <span className="ph-kpi-foot">{s.from.length ? <>Dari {s.from.map((f, i) => <span key={f.slot}>{i ? ', ' : ''}<b>{f.short} {pct(f.progress)}</b></span>)}</> : 'Belum ada progress dilaporkan'}</span>
         </section>
@@ -92,12 +103,12 @@ function Loaded({ d, busy, reload, canPlan, division }: { d: PpData; busy: boole
       </div>
 
       <section className="ph-card">
-        <div className="ph-card-title">Tipe pekerjaan<span className="ph-muted" style={{ fontWeight: 500, fontSize: 13 }}>progress yang disetujui</span></div>
+        <div className="ph-card-title">Tipe pekerjaan<span className="ph-muted" style={{ fontWeight: 500, fontSize: 13 }}>progress disetujui · Plan % = hari kerja lewat ÷ total hari kerja (±5%)</span></div>
         {types.length ? (
           <div className="ph-table-wrap">
             <table className="ph-table ph-pp-types">
-              <thead><tr><th>Tipe</th><th>Status</th><th className="r">Progress</th><th>PIC</th><th>Plan</th><th>Baseline selesai</th><th className="r">Jam</th></tr></thead>
-              <tbody>{types.map(t => <TypeRow key={t.id} t={t} today={d.today} hours={hours.get(t.id) ?? 0} division={division} />)}</tbody>
+              <thead><tr><th>Tipe · Status</th><th className="r">Progress · Plan</th><th>Laju · Sisa</th><th>PIC</th><th>Plan</th><th>Baseline selesai</th><th className="r">Jam</th></tr></thead>
+              <tbody>{types.map(t => <TypeRow key={t.id} t={t} today={d.today} hours={hours.get(t.id) ?? 0} division={division} shortNames={d.discipline?.short_names} />)}</tbody>
             </table>
           </div>
         ) : <p className="ph-muted">Proyek ini belum punya plan 8 tipe pekerjaan {divLabel}.</p>}
@@ -142,13 +153,41 @@ function StatusOf({ t, today }: { t: PpTask; today: string }) {
 function TypeRow({ t, today, hours, division, shortNames }: { t: PpTask; today: string; hours: number; division: PhDiscipline; shortNames?: string[] }) {
   const pics = t.pics.length ? t.pics.join(', ') : t.last_pic;
   const over = t.allocated ? hours / t.allocated : null;
+  const st = taskStatus(t, today);
+  const pc = planPace({ ...t, status: st === 'Selesai' ? 'Selesai' : st === 'Berjalan' ? 'Berjalan' : 'Belum Mulai' }, today);
+  const badge = paceBadge(pc);
+  const stCls = st === 'Selesai' ? 'ok' : st === 'Terlambat' || pc.state === 'behind_crit' ? 'bad' : st === 'Berjalan' ? 'run' : 'todo';
   return (
     <tr>
-      <td><strong>{t.name}</strong><div className="ph-muted" style={{ fontSize: 12 }}>{typeShortOf(t.type_slot ?? 1, division, shortNames)}{t.signals.map(k => <span key={k} className="ph-pp-signal">{SIGNAL_LABEL[k] ?? k}</span>)}</div></td>
-      <td><StatusOf t={t} today={today} /></td>
-      <td className="r">{pct(t.progress)}{t.pending != null && <div className="ph-muted" style={{ fontSize: 12 }} title="Menunggu persetujuan">→ {pct(t.pending)} menunggu</div>}</td>
+      <td>
+        <strong>{t.name}</strong>
+        <div className="ph-st-row">
+          <span className={`ph-st-mini ${stCls}`}><i />{st}</span>
+          <span className="ph-muted">· {typeShortOf(t.type_slot ?? 1, division, shortNames)}</span>
+          {t.signals.map(k => <span key={k} className="ph-pp-signal">{SIGNAL_LABEL[k] ?? k}</span>)}
+        </div>
+      </td>
+      <td className="r" style={{ whiteSpace: 'nowrap' }}>
+        <strong>{pct(t.progress)}</strong>
+        {t.pending != null && <div className="ph-muted" style={{ fontSize: 12 }} title="Menunggu persetujuan">→ {pct(t.pending)} menunggu</div>}
+        <div className="ph-muted" style={{ fontSize: 12 }}>
+          {pc.hasPlan ? <>Plan <b>{pct(pc.planPct)}</b>{pc.planHours != null ? ` · ${fmtNum(Math.round(pc.planHours))} h` : ''}</> : 'Belum terjadwal'}
+        </div>
+      </td>
+      <td style={{ whiteSpace: 'nowrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span className={`ph-pace-tag ${badge.tone}`}>{badge.label}</span>
+          {badge.delta && <span className={`ph-pace-dh ${badge.tone}`}>{badge.delta}</span>}
+        </div>
+        {(t.allocated ?? 0) > 0 && <div className="ph-muted" style={{ fontSize: 12 }}>{pc.state === 'done' ? 'Sisa 0 h' : `Sisa ${fmtNum(Math.round(pc.remHours))} h`}</div>}
+      </td>
       <td>{pics || <span className="ph-muted">–</span>}{!t.pics.length && t.last_pic && <div className="ph-muted" style={{ fontSize: 12 }}>terakhir mencatat</div>}</td>
-      <td style={{ whiteSpace: 'nowrap' }}>{range(t.plan_start, t.plan_finish)}</td>
+      <td style={{ whiteSpace: 'nowrap' }}>
+        {range(t.plan_start, t.plan_finish)}
+        {pc.hasPlan && pc.state !== 'done' && pc.daysOverdue === 0 && (
+          <div className="ph-muted" style={{ fontSize: 12 }}>{pc.daysUntilStart > 0 ? `${pc.totalDays} ${pc.useCal ? 'hr' : 'hr kerja'}` : `${pc.useCal ? 'Hr' : 'Hr kerja'} ${pc.elapsedDays}/${pc.totalDays}`}</div>
+        )}
+      </td>
       <td style={{ whiteSpace: 'nowrap' }} className={t.base_finish && t.plan_finish && t.plan_finish > t.base_finish ? 'bad' : undefined}>
         {t.base_finish ? fmtDate(t.base_finish) : '–'}</td>
       <td className="r" style={{ whiteSpace: 'nowrap' }}>

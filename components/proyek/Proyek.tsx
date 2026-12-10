@@ -4,7 +4,8 @@
 // A card opens the project drawer. Tab "Log": every log row with its computed flag.
 import { useMemo, useState } from 'react';
 import { Download, Flag, Upload } from 'lucide-react';
-import { addDays, earnedByWeek, fmtDate, fmtH, fmtIdx, fmtNum, fmtPctF, hoursGapNote, planFinish, sortProjects, stage, urgencyRank, weeksBack, type PhData, type PhLogEntry, type PhProject, type SortKey, mppOf, projectMpp } from '@/lib/projectHours/explorer';
+import { addDays, earnedByWeek, fmtDate, fmtH, fmtNum, fmtPctF, hoursGapNote, planFinish, sortProjects, stage, urgencyRank, weeksBack, type PhData, type PhLogEntry, type PhProject, type SortKey, mppOf, projectMpp } from '@/lib/projectHours/explorer';
+import { PACE_CRIT, PACE_WARN, fmtSignedHours, fmtSignedPct, isTaskDone, paceBadge, planPace, projectPlanPace } from '@/lib/projectHours/schedulePace';
 import { withDivisionParam, type PhDiscipline } from '@/lib/projectHours/discipline';
 import { Avatars, Bar, Dots, Drawer, Ring, Status } from './ui';
 import { LineChart } from './charts';
@@ -54,19 +55,21 @@ export function ProyekTab({ data, all, canUpload, health, setHealth, onOpen }: {
         </>}
       </div>
       {view === 'cards'
-        ? (list.length ? <div className="ph-grid ph-g3">{list.map(p => <ProjectCard key={p.slot} p={p} hero={p.slot === heroSlot} onOpen={() => onOpen(p.slot)} />)}</div>
+        ? (list.length ? <div className="ph-grid ph-g3">{list.map(p => <ProjectCard key={p.slot} p={p} refDate={data.ref_date} hero={p.slot === heroSlot} onOpen={() => onOpen(p.slot)} />)}</div>
           : <div className="ph-card ph-muted">Tidak ada proyek dengan filter ini.</div>)
         : <LogTable log={data.log} />}
     </>
   );
 }
 
-export function ProjectCard({ p, hero, onOpen }: { p: PhProject; hero?: boolean; onOpen: () => void }) {
+export function ProjectCard({ p, refDate, hero, onOpen }: { p: PhProject; refDate?: string; hero?: boolean; onOpen: () => void }) {
   const s = stage(p);
   const gap = hoursGapNote(p);
   const fin = planFinish(p);
   const used = p.pct_used ?? 0;
   const pics = p.pics ?? [];
+  const pc = refDate ? projectPlanPace(p.types, refDate, p.progress) : null;
+  const paceTone = !pc?.hasPlan ? 'muted' : (pc.varPct ?? 0) < PACE_CRIT ? 'bad' : (pc.varPct ?? 0) < PACE_WARN ? 'warn' : 'ok';
   return (
     <button className={`ph-card ph-pcard${hero ? ' ph-hero' : ''}`} onClick={onOpen} aria-label={`${p.name}, ${p.health}. Buka detail`}>
       <div className="ph-pcard-top">
@@ -91,7 +94,12 @@ export function ProjectCard({ p, hero, onOpen }: { p: PhProject; hero?: boolean;
           <strong className="ph-num">{fmtNum(p.actual)} <span className="ph-muted" style={{ fontWeight: 500 }}>/ {fmtH(p.allocated)} · {fmtPctF(used)}</span></strong>
         </div>
         <Bar value={used} tone={used > 1 ? 'over' : gap.behind && used - p.progress >= 0.1 ? 'over' : undefined} marker={p.progress} label={`Jam terpakai ${fmtPctF(used)}, progress ${fmtPctF(p.progress)}`} />
-        <span className="ph-muted" style={{ fontSize: 12 }}>{gap.text}</span>
+        {pc?.hasPlan ? (
+          <div className="ph-plan-line">
+            <span className="ph-muted">Target plan <strong>{fmtPctF(pc.planPct)}</strong>{p.allocated > 0 ? ` (${fmtNum(Math.round(pc.planHours))} h)` : ''}</span>
+            <span className={`ph-pace-tag ${paceTone}`}>{fmtSignedPct(pc.varPct ?? 0)}{p.allocated > 0 ? ` · ${fmtSignedHours(pc.varHours)}` : ''}</span>
+          </div>
+        ) : <span className="ph-muted" style={{ fontSize: 12 }}>{gap.text}</span>}
       </div>
       <div className="ph-pcard-foot">
         <Avatars names={pics} />
@@ -108,6 +116,8 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
   const s = stage(p);
   const fin = planFinish(p);
   const pm = projectMpp(p.types);   // v28: the weekly meeting's % next to Log Harian
+  const pcP = useMemo(() => projectPlanPace(p.types, data.ref_date, p.progress), [p.types, data.ref_date, p.progress]);
+  const paceToneP = !pcP.hasPlan ? 'muted' : (pcP.varPct ?? 0) < PACE_CRIT ? 'bad' : (pcP.varPct ?? 0) < PACE_WARN ? 'warn' : 'ok';
   const log = useMemo(() => data.log
     .filter(l => (l.project ?? '').toLowerCase() === p.name.toLowerCase())
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.row_no - a.row_no), [data.log, p.name]);
@@ -134,7 +144,13 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
             <span className="ph-muted"> · {fmtDate(pm.date)}{pm.prev != null && Math.abs(pm.pct - pm.prev) >= 0.005 ? ` · ${pm.pct > pm.prev ? '+' : '−'}${fmtPctF(Math.abs(pm.pct - pm.prev))} dari minggu lalu` : ''}</span></div>}</div>
         <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Jam tercatat (Actual)</div><div style={{ fontSize: 24, fontWeight: 600 }} className="ph-num">{fmtH(p.actual)}</div>
           <div className="ph-muted" style={{ fontSize: 12 }}>{fmtPctF(p.pct_used)} dari {fmtH(p.allocated)} · {log.length} entri</div></div>
-        <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Allocated</div><div style={{ fontSize: 24, fontWeight: 600 }} className="ph-num">{fmtH(p.allocated)}</div></div>
+        <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Target plan hari ini (hari kerja)</div>
+          {pcP.hasPlan ? (
+            <>
+              <div style={{ fontSize: 24, fontWeight: 600 }} className="ph-num">{fmtPctF(pcP.planPct)}{p.allocated > 0 && <span className="ph-muted" style={{ fontSize: 14, fontWeight: 500 }}> · {fmtNum(Math.round(pcP.planHours))} h</span>}</div>
+              <div style={{ fontSize: 12, marginTop: 2 }}><span className={`ph-pace-tag ${paceToneP}`}>{fmtSignedPct(pcP.varPct ?? 0)}{p.allocated > 0 ? ` (${fmtSignedHours(pcP.varHours)})` : ''} vs plan</span></div>
+            </>
+          ) : <div style={{ fontSize: 24, fontWeight: 600 }} className="ph-num">{fmtH(p.allocated)}</div>}</div>
         <div className="ph-card-2"><div className="ph-muted" style={{ fontSize: 12 }}>Plan finish ({lastStageShort})</div><div style={{ fontSize: 24, fontWeight: 600, color: fin.late ? 'var(--ph-red)' : undefined }}>{fin.text}</div></div>
       </div>
       <section className="ph-card">
@@ -158,27 +174,60 @@ export function ProjectDrawer({ p, data, onClose }: { p: PhProject; data: PhData
       <section className="ph-card">
         <div className="ph-card-title">Jam terpakai <span className="ph-num">{fmtPctF(p.pct_used)}</span></div>
         <Bar value={p.pct_used ?? 0} tone={(p.pct_used ?? 0) > 1 ? 'over' : undefined} marker={p.progress} />
-        <p className="ph-muted" style={{ marginTop: 8 }}>{fmtNum(p.actual)} dari {fmtH(p.allocated)} · {fmtH(Math.max(0, p.allocated - p.actual))} tersisa · indeks {fmtIdx(p.idx)} · {p.prog_vs_hours}</p>
+        <p className="ph-muted" style={{ marginTop: 8 }}>{fmtNum(p.actual)} dari {fmtH(p.allocated)} · {fmtH(Math.max(0, p.allocated - p.actual))} tersisa</p>
       </section>
       <section className="ph-card">
-        <div className="ph-card-title">Per tipe pekerjaan</div>
+        <div className="ph-card-title">Per tipe pekerjaan<span className="ph-muted" style={{ fontWeight: 500, fontSize: 12 }}>Plan % = hari kerja lewat ÷ total hari kerja · toleransi ±5%</span></div>
         <div className="ph-table-wrap">
           <table className="ph-table">
-            <thead><tr><th>Tipe</th><th className="r">Alloc</th><th className="r">Actual</th><th>Status</th><th>Quota</th><th>Plan</th><th>Actual</th><th className="r">Indeks</th></tr></thead>
-            <tbody>{p.types.map(t => (
-              <tr key={t.slot}>
-                <td><strong>{t.name}</strong>
-                  {(t.sub_total ?? 0) > 0 && <div className="ph-muted" style={{ fontSize: 12 }}>{t.sub_done ?? 0}/{t.sub_total} sub-tugas selesai</div>}
-                  {t.pic_last && <div className="ph-muted" style={{ fontSize: 12 }}>PIC {t.pic_last}</div>}</td>
-                <td className="r">{fmtNum(t.allocated)}</td><td className="r">{fmtNum(t.actual)}</td>
-                <td><Status value={t.status} /></td>
-                <td>{t.quota_alert === '-' ? '–' : <Status value={t.quota_alert} />}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>{t.plan_start ? `${fmtDate(t.plan_start)} – ${fmtDate(t.plan_finish)}` : '–'}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>{t.actual_start ? `${fmtDate(t.actual_start)} – ${t.actual_finish ? fmtDate(t.actual_finish) : '…'}` : '–'}
-                  {[t.status_start ?? '', t.status_finish ?? ''].filter(x => x.startsWith('Terlambat')).map(x => <div key={x} className="bad" style={{ fontSize: 12 }}>{x}</div>)}</td>
-                <td className="r">{fmtIdx(t.idx ?? null)}</td>
-              </tr>
-            ))}</tbody>
+            <thead><tr><th>Tipe · Status</th><th className="r">Jam / Alloc</th><th className="r">Progress · Plan</th><th>Laju · Sisa</th><th>Plan</th><th>Aktual</th></tr></thead>
+            <tbody>{p.types.map(t => {
+              const pc = planPace(t, data.ref_date);
+              const badge = paceBadge(pc);
+              const m = mppOf(t);
+              const doneT = isTaskDone(t);
+              const stCls = doneT ? 'ok' : pc.state === 'overdue' || pc.state === 'behind_crit' ? 'bad' : t.status === 'Berjalan' || pc.effPct > 0 ? 'run' : 'todo';
+              const stText = t.status === 'Selesai' ? 'Selesai' : doneT ? 'Selesai (MPP)' : t.status === 'Berjalan' ? 'Berjalan' : pc.effPct > 0 ? 'Berjalan (MPP)' : 'Belum mulai';
+              const qWarn = t.quota_alert === 'OVER QUOTA' || t.quota_alert === 'Kritis' ? 'bad' : t.quota_alert === 'Waspada' ? 'warn' : null;
+              return (
+                <tr key={t.slot}>
+                  <td>
+                    <strong>{t.name}</strong>
+                    <div className="ph-st-row">
+                      <span className={`ph-st-mini ${stCls}`}><i />{stText}</span>
+                      {(t.sub_total ?? 0) > 0 && <span className="ph-muted">· {t.sub_done ?? 0}/{t.sub_total} sub</span>}
+                      {t.pic_last && <span className="ph-muted">· PIC {t.pic_last}</span>}
+                    </div>
+                  </td>
+                  <td className="r" style={{ whiteSpace: 'nowrap' }}>
+                    <strong>{fmtNum(t.actual)}</strong><span className="ph-muted"> / {fmtNum(t.allocated)}</span>
+                    {qWarn && <div><span className={`ph-pace-tag ${qWarn}`}>{t.quota_alert === 'OVER QUOTA' ? 'Over' : `Kuota ${fmtPctF(t.pct_used)}`}</span></div>}
+                  </td>
+                  <td className="r" style={{ whiteSpace: 'nowrap' }}>
+                    <strong>{fmtPctF(t.progress)}</strong>
+                    {m && Math.abs(m.pct - t.progress) >= 0.005 && <span className="ph-muted" style={{ fontSize: 12 }}> · MPP {fmtPctF(m.pct)}</span>}
+                    <div className="ph-muted" style={{ fontSize: 12 }}>
+                      {pc.hasPlan ? <>Plan <b>{fmtPctF(pc.planPct)}</b>{pc.planHours != null ? ` · ${fmtNum(Math.round(pc.planHours))} h` : ''}</> : 'Belum terjadwal'}
+                    </div>
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span className={`ph-pace-tag ${badge.tone}`}>{badge.label}</span>
+                      {badge.delta && <span className={`ph-pace-dh ${badge.tone}`}>{badge.delta}</span>}
+                    </div>
+                    {t.allocated > 0 && <div className="ph-muted" style={{ fontSize: 12 }}>{doneT ? 'Sisa 0 h' : `Sisa ${fmtNum(Math.round(pc.remHours))} h`}</div>}
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    {t.plan_start ? `${fmtDate(t.plan_start)} – ${fmtDate(t.plan_finish)}` : '–'}
+                    {pc.hasPlan && !doneT && pc.daysOverdue === 0 && (
+                      <div className="ph-muted" style={{ fontSize: 12 }}>{pc.daysUntilStart > 0 ? `${pc.totalDays} ${pc.useCal ? 'hr' : 'hr kerja'}` : `${pc.useCal ? 'Hr' : 'Hr kerja'} ${pc.elapsedDays}/${pc.totalDays}`}</div>
+                    )}
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{t.actual_start ? `${fmtDate(t.actual_start)} – ${t.actual_finish ? fmtDate(t.actual_finish) : '…'}` : '–'}
+                    {[t.status_start ?? ''].filter(x => x.startsWith('Terlambat')).map(x => <div key={x} className="bad" style={{ fontSize: 12 }}>{x}</div>)}</td>
+                </tr>
+              );
+            })}</tbody>
           </table>
         </div>
       </section>
@@ -280,15 +329,23 @@ export function LogTable({ log, limit }: { log: PhLogEntry[]; limit?: number }) 
 }
 
 function exportProjects(d: PhData) {
-  const rows = d.projects.flatMap(p => p.types.map(t => ({
-    project: p.name, code: p.code ?? '', health: p.health, type: t.name, allocated: t.allocated, actual: t.actual, pct_used: t.pct_used,
-    status: t.status, quota: t.quota_alert, progress: t.progress, index: t.idx, plan_start: t.plan_start, plan_finish: t.plan_finish,
-    actual_start: t.actual_start, actual_finish: t.actual_finish, status_start: t.status_start, status_finish: t.status_finish, pvh: t.prog_vs_hours,
-  })));
+  const rows = d.projects.flatMap(p => p.types.map(t => {
+    const pc = planPace(t, d.ref_date);
+    return {
+      project: p.name, code: p.code ?? '', health: p.health, type: t.name, allocated: t.allocated, actual: t.actual, pct_used: t.pct_used,
+      status: t.status, progress: t.progress, plan_pct: pc.planPct, plan_hours: pc.planHours != null ? Math.round(pc.planHours * 10) / 10 : null,
+      var_pct: pc.varPct, var_hours: pc.varHours != null ? Math.round(pc.varHours * 10) / 10 : null, pace: paceBadge(pc).label,
+      quota: t.quota_alert, plan_start: t.plan_start, plan_finish: t.plan_finish,
+      actual_start: t.actual_start, actual_finish: t.actual_finish, status_start: t.status_start, status_finish: t.status_finish,
+    };
+  }));
   downloadXlsx(`project-hours-${d.ref_date}.xlsx`, [
     { name: 'Proyek', columns: [{ header: 'Project', key: 'name', width: 24 }, { header: 'Kode', key: 'code' }, { header: 'HEALTH', key: 'health' }, { header: 'Allocated (h)', key: 'allocated' },
-      { header: 'Actual (h)', key: 'actual' }, { header: '% jam', key: 'pct_used' }, { header: 'Progress', key: 'progress' }, { header: 'Indeks', key: 'idx' }, { header: 'Alarm', key: 'alarms' }, { header: 'Poin alarm', key: 'alarm_text', width: 60 }],
-      rows: d.projects.map(p => ({ ...p, alarm_text: p.alarm_list.join('\n') })) },
+      { header: 'Actual (h)', key: 'actual' }, { header: '% jam', key: 'pct_used' }, { header: 'Progress', key: 'progress' }, { header: 'Plan %', key: 'plan_pct' }, { header: 'Plan Jam (h)', key: 'plan_hours' }, { header: 'Alarm', key: 'alarms' }, { header: 'Poin alarm', key: 'alarm_text', width: 60 }],
+      rows: d.projects.map(p => {
+        const pc = projectPlanPace(p.types, d.ref_date, p.progress);
+        return { ...p, plan_pct: pc.planPct, plan_hours: pc.hasPlan ? Math.round(pc.planHours * 10) / 10 : null, alarm_text: p.alarm_list.join('\n') };
+      }) },
     { name: 'Per tipe', columns: Object.keys(rows[0] ?? { project: '' }).map(k => ({ header: k, key: k })), rows },
   ]);
 }
