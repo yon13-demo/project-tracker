@@ -2,15 +2,16 @@
 
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
+import { orderProjectsTree } from '@/lib/adminLists';
 import { codeMatches } from '@/lib/manualMerge';
 import type { EntryDraft, Project, RecentProject } from '@/lib/worklog';
 
 const CHIPS = 4;
 
-type Option = { key: string; name: string; code: string; recent: boolean; byCode?: boolean; selected: boolean; pick: () => void };
+type Option = { key: string; name: string; code: string; recent: boolean; byCode?: boolean; isChild?: boolean; parentLabel?: string; selected: boolean; pick: () => void };
 
 // Searchable project picker; when nothing matches, the typed text can be used as a manual project.
-// The user's recently logged projects come first in the list and as one-tap chips under the input.
+// Sub-projects / skids (parent_project_id) stay neatly indented beneath their parent and also match parent queries.
 export function ProjectCombobox({ t, entry, projects, recent = [], allowManual, onChange }: {
   t: any; entry: EntryDraft; projects: Project[]; recent?: RecentProject[]; allowManual: boolean;
   onChange: (patch: Partial<EntryDraft>) => void;
@@ -20,6 +21,7 @@ export function ProjectCombobox({ t, entry, projects, recent = [], allowManual, 
   const q = entry.query.trim().toLowerCase();
   const isSelectedLabel = Boolean(entry.project_id || entry.custom_name);
   const searching = Boolean(q) && !isSelectedLabel;
+  const byId = new Map(projects.map(p => [p.id, p]));
 
   function pickProject(p: Project) {
     onChange({ project_id: p.id, custom_name: '', custom_code: '', query: `${p.name} — ${p.project_code}` });
@@ -37,29 +39,60 @@ export function ProjectCombobox({ t, entry, projects, recent = [], allowManual, 
   }
 
   const recentIds = new Set(recent.map(r => r.project_id).filter(Boolean));
-  const fromRecent = (r: RecentProject): Option => ({
-    key: r.project_id ? `p:${r.project_id}` : `m:${r.name.toLowerCase()}`, name: r.name, code: r.code, recent: true,
-    selected: r.project_id ? r.project_id === entry.project_id : !entry.project_id && r.name === entry.custom_name,
-    pick: () => pickRecent(r),
+  const hit = (name: string, code: string, par?: Project) =>
+    `${name} ${code} ${par?.name ?? ''} ${par?.project_code ?? ''}`.toLowerCase().includes(q);
+
+  const fromRecent = (r: RecentProject): Option => {
+    const p = r.project_id ? byId.get(r.project_id) : undefined;
+    const par = p?.parent_project_id ? byId.get(p.parent_project_id) : undefined;
+    return {
+      key: r.project_id ? `p:${r.project_id}` : `m:${r.name.toLowerCase()}`, name: r.name, code: r.code, recent: true,
+      parentLabel: par ? par.name : undefined,
+      selected: r.project_id ? r.project_id === entry.project_id : !entry.project_id && r.name === entry.custom_name,
+      pick: () => pickRecent(r),
+    };
+  };
+  const fromProject = (p: Project, isChild = false): Option => ({
+    key: `p:${p.id}`, name: p.name, code: p.project_code, recent: false, isChild,
+    selected: p.id === entry.project_id, pick: () => pickProject(p),
   });
-  const fromProject = (p: Project): Option => ({
-    key: `p:${p.id}`, name: p.name, code: p.project_code, recent: false, selected: p.id === entry.project_id, pick: () => pickProject(p),
-  });
-  const hit = (name: string, code: string) => `${name} ${code}`.toLowerCase().includes(q);
-  // "2260301_LOreal Canada…" names a registered project by its number even when the rest differs:
-  // offer that project first so it is picked instead of a new manual one.
-  const byCode = searching ? codeMatches(entry.query, projects) : [];
-  const byCodeIds = new Set(byCode.map(p => p.id));
+
+  // "2260301_LOreal Canada…" matches both the registered parent project AND its child skids seamlessly.
+  const byCodeRaw = searching ? codeMatches(entry.query, projects) : [];
+  const byCodeExpanded: { p: Project; isChild: boolean }[] = [];
+  const byCodeIds = new Set<string>();
+  for (const p of byCodeRaw) {
+    if (!byCodeIds.has(p.id)) { byCodeIds.add(p.id); byCodeExpanded.push({ p, isChild: Boolean(p.parent_project_id && byCodeIds.has(p.parent_project_id)) }); }
+    const kids = projects.filter(x => x.parent_project_id === p.id).sort((a, b) => a.project_code.localeCompare(b.project_code, undefined, { numeric: true }));
+    for (const k of kids) {
+      if (!byCodeIds.has(k.id)) { byCodeIds.add(k.id); byCodeExpanded.push({ p: k, isChild: true }); }
+    }
+  }
+
+  const orderedAll = orderProjectsTree(projects).filter(({ project: p, parent }) =>
+    !recentIds.has(p.id) && !byCodeIds.has(p.id) && (!searching || hit(p.name, p.project_code, parent)),
+  );
+  const visibleAllIds = new Set(orderedAll.map(x => x.project.id));
+
   const options: Option[] = [
-    ...byCode.map(p => ({ ...fromProject(p), byCode: true })),
-    ...recent.filter(r => !byCodeIds.has(r.project_id) && (!searching || hit(r.name, r.code))).map(fromRecent),
-    ...projects.filter(p => !recentIds.has(p.id) && !byCodeIds.has(p.id) && (!searching || hit(p.name, p.project_code))).map(fromProject),
+    ...byCodeExpanded.map(({ p, isChild }) => ({ ...fromProject(p, isChild), byCode: true })),
+    ...recent.filter(r => {
+      if (byCodeIds.has(r.project_id)) return false;
+      const p = r.project_id ? byId.get(r.project_id) : undefined;
+      const par = p?.parent_project_id ? byId.get(p.parent_project_id) : undefined;
+      return !searching || hit(r.name, r.code, par);
+    }).map(fromRecent),
+    ...orderedAll.map(({ project: p, isChild, parent }) => ({
+      ...fromProject(p, isChild && Boolean(parent && visibleAllIds.has(parent.id))),
+      parentLabel: isChild && parent && !visibleAllIds.has(parent.id) ? parent.name : undefined,
+    })),
   ];
+
   const exact = projects.some(p => p.name.toLowerCase() === q || p.project_code.toLowerCase() === q)
     || recent.some(r => r.name.toLowerCase() === q);
   const showManual = allowManual && searching && !exact;
   const optionCount = options.length + (showManual ? 1 : 0);
-  const codeCount = byCode.length;
+  const codeCount = byCodeExpanded.length;
   const recentCount = options.filter(o => o.recent).length;
   const grouped = codeCount > 0 || (recentCount > 0 && recentCount < options.length);
   const groupAt: Record<number, { label: string; match?: boolean }> = {};
@@ -109,10 +142,14 @@ export function ProjectCombobox({ t, entry, projects, recent = [], allowManual, 
             <li key={o.key} role="presentation" className="combobox-item">
               {groupAt[i] && <div className={`combobox-group${groupAt[i].match ? ' match' : ''}`}>{groupAt[i].label}</div>}
               <div role="option" aria-selected={o.selected}
-                className={`combobox-option${i === active ? ' active' : ''}`}
+                className={`combobox-option${o.isChild ? ' is-sub' : ''}${i === active ? ' active' : ''}`}
                 onMouseDown={e => { e.preventDefault(); o.pick(); }}
                 onMouseEnter={() => setActive(i)}>
-                <span>{o.name}</span>
+                <span>
+                  {o.isChild && <span className="sub-branch" aria-hidden="true">↳</span>}
+                  {o.name}
+                  {o.parentLabel && <span className="combobox-sub-parent"> · {o.parentLabel}</span>}
+                </span>
                 {o.code && <span className="code-badge">{o.code}</span>}
               </div>
             </li>

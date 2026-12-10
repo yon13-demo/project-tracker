@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { GitMerge, Pencil, Plus, ToggleLeft, ToggleRight, Trash2, UserPlus, ListTree } from 'lucide-react';
-import { filterPeople, filterProjects, isAdminLike, projectRow, type ProjectRowStatus, type ProjectStatusFilter, type RoleFilter } from '@/lib/adminLists';
+import { filterPeople, filterProjects, isAdminLike, orderProjectsTree, projectRow, type ProjectRowStatus, type ProjectStatusFilter, type RoleFilter } from '@/lib/adminLists';
 import { jakartaToday } from '@/lib/attendanceSync';
 import type { ManualGroup } from '@/lib/manualMerge';
 import type { Project } from '@/lib/worklog';
@@ -37,7 +37,7 @@ export function ProjectList({ t, projects, onCreate, onEdit, onToggleActive, onD
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<ProjectStatusFilter>('active');
   const activeCount = projects.filter(p => p.is_active).length;
-  const shown = filterProjects(projects, query, status);
+  const shown = orderProjectsTree(filterProjects(projects, query, status));
 
   return (
     <div className="admin-section">
@@ -59,12 +59,15 @@ export function ProjectList({ t, projects, onCreate, onEdit, onToggleActive, onD
             <th className="col-prog">{t.progress}</th><th className="col-finish">{t.colPlanFinish}</th><th className="col-status">{t.colStatus}</th>
             <th className="col-actions" aria-label={t.actions} /></tr></thead>
           <tbody>
-            {shown.map(p => { const r = projectRow(p, tasksOf ? tasksOf(p) : [], progressOf ? progressOf(p) : null, today); return (
-              <tr key={p.id} className={p.is_active ? '' : 'is-inactive'}>
-                <td className="col-code"><span className="code-badge">{p.project_code}</span></td>
+            {shown.map(({ project: p, isChild, parent }) => { const r = projectRow(p, tasksOf ? tasksOf(p) : [], progressOf ? progressOf(p) : null, today); return (
+              <tr key={p.id} className={`${p.is_active ? '' : 'is-inactive'}${isChild ? ' is-sub' : ''}`}>
+                <td className="col-code"><span className="code-badge">{isChild ? `↳ ${p.project_code}` : p.project_code}</span></td>
                 <td className="col-client"><span className="list-client" title={r.client}>{r.client || '–'}</span></td>
                 <td className="col-work">
-                  <a className="list-main list-link" href={`/proyek/${encodeURIComponent(p.project_code)}`} title={`${p.name}: buka halaman proyek`}>{r.work}</a>
+                  <a className="list-main list-link" href={`/proyek/${encodeURIComponent(p.project_code)}`} title={`${p.name}: buka halaman proyek`}>
+                    {isChild && <span className="sub-branch" aria-hidden="true">↳</span>}{r.work}
+                  </a>
+                  {isChild && parent && <div className="list-sub">Sub-proyek dari {parent.project_code} · {parent.name}</div>}
                   {p.description && <div className="list-sub">{p.description}</div>}
                 </td>
                 <td className="col-prog">{r.progress != null

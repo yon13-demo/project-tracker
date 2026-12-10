@@ -5,7 +5,7 @@ export type WorkCategory = 'project' | 'quotation' | 'training' | 'other';
 export const WORK_CATEGORIES: WorkCategory[] = ['project', 'quotation', 'training', 'other'];
 export const CATEGORY_LABEL: Record<WorkCategory, string> = { project: 'Project', quotation: 'Quotation', training: 'Training', other: 'Lainnya' };
 
-export type Project = { id: string; project_code: string; name: string; company?: string; description: string; is_active: boolean; inactive_from: string | null };
+export type Project = { id: string; project_code: string; name: string; company?: string; description: string; is_active: boolean; inactive_from: string | null; parent_project_id?: string | null };
 export type WorkLog = {
   id: string; user_id: string; log_date: string;
   project_id: string | null; hours: number | null; is_leave: boolean;

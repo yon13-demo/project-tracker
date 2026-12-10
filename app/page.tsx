@@ -312,6 +312,7 @@ export default function Home() {
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [domainNotice, setDomainNotice] = useState<'upcoming' | 'migration' | null>(null);
+  const [hasParentProjectCol, setHasParentProjectCol] = useState(false);
   const [activePopups, setActivePopups] = useState<AppPopup[]>([]);
   const [dismissedPopups, setDismissedPopups] = useState<string[]>([]);
 
@@ -416,8 +417,14 @@ export default function Home() {
       if (!withManual.error) return withManual;
       return allPages(LOG_COLUMNS);
     };
+    const loadProjects = async () => {
+      const withParent = await supabase.from('projects').select('id,project_code,name,company,description,is_active,inactive_from,parent_project_id').order('created_at', { ascending: false });
+      if (!withParent.error) { setHasParentProjectCol(true); return withParent; }
+      setHasParentProjectCol(false);
+      return supabase.from('projects').select('id,project_code,name,company,description,is_active,inactive_from').order('created_at', { ascending: false });
+    };
     const [{ data: allProjects }, { data: logs }, { data: allUsers }, { data: holidayRows }] = await Promise.all([
-      supabase.from('projects').select('id,project_code,name,company,description,is_active,inactive_from').order('created_at', { ascending: false }),
+      loadProjects(),
       loadLogs(),
       (effectiveRole === 'admin' || Boolean((own as any).dev_access)) ? supabase.from('profiles').select('id,full_name,role,dev_access,dev_role').order('full_name') : Promise.resolve({ data: [] }),
       supabase.from('holidays').select('day,name,cuti_bersama').order('day'), // an error before schema v13 just means no holidays
@@ -500,8 +507,10 @@ export default function Home() {
     if (!profile) return;
     showStatus(lang === 'id' ? 'Menyimpan proyek…' : 'Saving project…');
     const f = new FormData(e.currentTarget);
+    const parentId = String(f.get('parent_project_id') || '').trim() || null;
     const { data, error } = await supabase.from('projects').insert({
-      name: f.get('name'), project_code: f.get('code'), company: f.get('company'), description: f.get('description'), created_by: profile.id
+      name: f.get('name'), project_code: f.get('code'), company: f.get('company'), description: f.get('description'), created_by: profile.id,
+      ...(hasParentProjectCol ? { parent_project_id: parentId } : {}),
     }).select().single();
     if (error || !data) return showAlert(error?.message || 'Error');
     const target = String(f.get('user_id') || '');
@@ -514,8 +523,10 @@ export default function Home() {
     if (!editProject) return;
     showStatus(lang === 'id' ? 'Menyimpan perubahan…' : 'Saving changes…');
     const f = new FormData(e.currentTarget);
+    const parentId = String(f.get('parent_project_id') || '').trim() || null;
     const { error } = await supabase.from('projects').update({
-      name: f.get('name'), project_code: f.get('code'), company: f.get('company'), description: f.get('description')
+      name: f.get('name'), project_code: f.get('code'), company: f.get('company'), description: f.get('description'),
+      ...(hasParentProjectCol ? { parent_project_id: parentId } : {}),
     }).eq('id', editProject.id);
     if (error) showAlert(error.message); else { setEditProject(null); load(); }
   }
@@ -818,8 +829,8 @@ export default function Home() {
       )}
 
       {changePassOpen && <ChangePasswordModal t={t} lang={lang} onClose={() => setChangePassOpen(false)} />}
-      {createOpen && <ProjectModal t={t} users={users} onClose={() => setCreateOpen(false)} onSubmit={createProjectFn} />}
-      {editProject && <ProjectModal t={t} users={users} project={editProject} onClose={() => setEditProject(null)} onSubmit={updateProjectFn} />}
+      {createOpen && <ProjectModal t={t} lang={lang} users={users} projects={projects} hasParentCol={hasParentProjectCol} onClose={() => setCreateOpen(false)} onSubmit={createProjectFn} />}
+      {editProject && <ProjectModal t={t} lang={lang} users={users} projects={projects} hasParentCol={hasParentProjectCol} project={editProject} onClose={() => setEditProject(null)} onSubmit={updateProjectFn} />}
       {userOpen && (
         <UserModal
           t={t} lang={lang} user={userOpen === 'new' ? undefined : userOpen as Profile}
@@ -1879,7 +1890,8 @@ function CheckHoursDetail({ t, lang, user, workLogs, last7Days, onClose }: any) 
 }
 
 // ─── Modals ───────────────────────────────────────────────────────────────────
-function ProjectModal({ t, users, project, onClose, onSubmit }: any) {
+function ProjectModal({ t, lang, users, projects = [], hasParentCol = false, project, onClose, onSubmit }: any) {
+  const parents = (projects as Project[]).filter(p => !p.parent_project_id && p.id !== project?.id);
   return (
     <div className="modal-backdrop" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal">
@@ -1891,6 +1903,15 @@ function ProjectModal({ t, users, project, onClose, onSubmit }: any) {
           <div className="field"><label>{t.projectName}</label><input name="name" required defaultValue={project?.name} /></div>
           <div className="field"><label>{t.company}</label><input name="company" defaultValue={project?.company || ''} placeholder="Company name" /></div>
           <div className="field"><label>{t.projectCode}</label><input name="code" required placeholder="PRJ-001" defaultValue={project?.project_code} /></div>
+          {hasParentCol && (
+            <div className="field">
+              <label>{lang === 'id' ? 'Induk proyek (opsional — mis. untuk Skid #1 / #2)' : 'Parent project (optional — e.g. for Skid #1 / #2)'}</label>
+              <select name="parent_project_id" defaultValue={project?.parent_project_id || ''}>
+                <option value="">{lang === 'id' ? '— Proyek mandiri (bukan sub-proyek) —' : '— Standalone project —'}</option>
+                {parents.map(p => <option value={p.id} key={p.id}>{p.project_code} · {p.name}</option>)}
+              </select>
+            </div>
+          )}
           <div className="field"><label>{t.description}</label><input name="description" defaultValue={project?.description} /></div>
           {!project && (
             <div className="field">
