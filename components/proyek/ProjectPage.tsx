@@ -147,7 +147,10 @@ function TypeRow({ t, today, hours }: { t: PpTask; today: string; hours: number 
       <td style={{ whiteSpace: 'nowrap' }}>{range(t.plan_start, t.plan_finish)}</td>
       <td style={{ whiteSpace: 'nowrap' }} className={t.base_finish && t.plan_finish && t.plan_finish > t.base_finish ? 'bad' : undefined}>
         {t.base_finish ? fmtDate(t.base_finish) : '–'}</td>
-      <td className="r" style={{ whiteSpace: 'nowrap' }}><span className={over != null && over > 1 ? 'bad' : undefined}>{fmtNum(hours)}</span><span className="ph-muted"> / {fmtNum(t.allocated ?? 0)}</span></td>
+      <td className="r" style={{ whiteSpace: 'nowrap' }}>
+        <span className={over != null && over > 1 ? 'bad' : undefined}>{fmtNum(hours)}</span><span className="ph-muted"> / {fmtNum(t.allocated ?? 0)}</span>
+        {(t.opening_hours ?? 0) > 0 && <div className="ph-muted" style={{ fontSize: 11.5 }} title="Termasuk jam awal historis yang diatur admin (di luar log harian)">+{fmtNum(t.opening_hours!)} awal</div>}
+      </td>
     </tr>
   );
 }

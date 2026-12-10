@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Clock, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { Project } from '@/lib/worklog';
 import {
   DISCIPLINE_LABEL, ENGINEERING_DISCIPLINES, PROGRESS_STEPS, flattenTree, projectProgress, rollupProgress, sortTasks,
@@ -9,22 +9,34 @@ import {
 } from '@/lib/tasks';
 
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v * 100)}%`);
+const fmtH = (v: number) => (Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100));
 const MAX_DEPTH = 3; // deliverable (0) → task → sub-task → sub-sub-task (3), like "7.5.1"
 
 export type TaskDraft = Partial<ProjectTask> & { project_id: string; discipline: Discipline; name: string };
 
-type Editing = { id: string | null; parent: ProjectTask | null; discipline: Discipline; wbs: string; name: string; doc_type: string; weight: string };
+type Editing = {
+  id: string | null; parent: ProjectTask | null; discipline: Discipline;
+  wbs: string; name: string; doc_type: string; weight: string; opening_hours: string;
+};
 
-// Admin: one project's task list — add, edit, reorder, archive, and set approved progress directly.
-export function ProjectTasksPanel({ t, project, tasks, pendingByTask, loggedTaskIds, onSave, onReorder, onDelete, onSetProgress, onClose }: {
+// Admin: one project's task list — add, edit, reorder, archive, set approved progress directly,
+// and optionally fill historical opening_hours to match allocated × progress.
+export function ProjectTasksPanel({
+  t, project, tasks, pendingByTask, loggedTaskIds, openingHoursEnabled = false,
+  onSave, onReorder, onDelete, onSetProgress, onSetOpeningHours, onFillOpeningHours, onClose,
+}: {
   t: any; project: Project; tasks: ProjectTask[]; pendingByTask: Map<string, number>; loggedTaskIds: Set<string>;
+  openingHoursEnabled?: boolean;
   onSave: (task: TaskDraft) => Promise<boolean>;
   onReorder: (rows: { id: string; sort_order: number }[]) => Promise<void>;
   onDelete: (task: ProjectTask) => Promise<void>;
-  onSetProgress: (task: ProjectTask, progress: number) => Promise<void>;
+  onSetProgress: (task: ProjectTask, progress: number, fillHours?: boolean) => Promise<void>;
+  onSetOpeningHours?: (task: ProjectTask, hours: number) => Promise<boolean>;
+  onFillOpeningHours?: (projectId: string) => Promise<void>;
   onClose: () => void;
 }) {
   const [showArchived, setShowArchived] = useState(false);
+  const [fillHours, setFillHours] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
   const own = useMemo(() => tasks.filter(x => x.project_id === project.id), [tasks, project.id]);
@@ -34,28 +46,60 @@ export function ProjectTasksPanel({ t, project, tasks, pendingByTask, loggedTask
   const rows = flattenTree(own, { includeArchived: showArchived });
   const hasChildren = (id: string) => own.some(x => x.parent_id === id && !x.archived_at);
   const archivedCount = own.filter(x => x.archived_at).length;
+  const progressedLeafCount = useMemo(
+    () => own.filter(x => !x.archived_at && x.progress > 0 && !own.some(c => c.parent_id === x.id && !c.archived_at)).length,
+    [own],
+  );
+  const totalOpening = useMemo(
+    () => own.filter(x => !x.archived_at).reduce((s, x) => s + (x.opening_hours ?? 0), 0),
+    [own],
+  );
 
   const run = async (fn: () => Promise<unknown>) => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
 
   function startAdd(discipline: Discipline, parent: ProjectTask | null) {
     const siblings = own.filter(x => x.parent_id === (parent?.id ?? null) && x.discipline === discipline && !x.archived_at);
     const wbs = parent ? `${parent.wbs}.${siblings.length + 1}` : String(own.filter(x => !x.parent_id && x.discipline === discipline).length + 1);
-    setEditing({ id: null, parent, discipline, wbs, name: '', doc_type: '', weight: '' });
+    setEditing({ id: null, parent, discipline, wbs, name: '', doc_type: '', weight: '', opening_hours: '' });
   }
   function startEdit(task: ProjectTask) {
-    setEditing({ id: task.id, parent: own.find(x => x.id === task.parent_id) ?? null, discipline: task.discipline, wbs: task.wbs, name: task.name, doc_type: task.doc_type ?? '', weight: task.weight == null ? '' : String(task.weight) });
+    setEditing({
+      id: task.id,
+      parent: own.find(x => x.id === task.parent_id) ?? null,
+      discipline: task.discipline,
+      wbs: task.wbs,
+      name: task.name,
+      doc_type: task.doc_type ?? '',
+      weight: task.weight == null ? '' : String(task.weight),
+      opening_hours: task.opening_hours ? String(task.opening_hours) : '',
+    });
   }
   async function save() {
     if (!editing || !editing.name.trim()) return;
     const weight = editing.weight.trim() ? Number(editing.weight) : null;
     if (weight !== null && !(weight > 0)) return;
+    const opening = editing.opening_hours.trim() ? Number(editing.opening_hours) : 0;
+    if (openingHoursEnabled && editing.id && !(opening >= 0 && opening <= 100000)) return;
     const siblings = own.filter(x => x.parent_id === (editing.parent?.id ?? null) && x.discipline === editing.discipline);
     const draft: TaskDraft = {
       ...(editing.id ? { id: editing.id } : { parent_id: editing.parent?.id ?? null, sort_order: siblings.length ? Math.max(...siblings.map(s => s.sort_order)) + 1 : 0 }),
       project_id: project.id, discipline: editing.discipline, wbs: editing.wbs.trim(), name: editing.name.trim(),
       doc_type: editing.doc_type.trim() || null, weight,
     };
-    await run(async () => { if (await onSave(draft)) setEditing(null); });
+    const existingTask = editing.id ? own.find(x => x.id === editing.id) : null;
+    const openingChanged = Boolean(
+      openingHoursEnabled && existingTask && onSetOpeningHours && !hasChildren(existingTask.id)
+      && Math.abs(opening - (existingTask.opening_hours ?? 0)) > 1e-6,
+    );
+    await run(async () => {
+      const ok = await onSave(draft);
+      if (!ok) return;
+      if (openingChanged && existingTask && onSetOpeningHours) {
+        const okOh = await onSetOpeningHours(existingTask, opening);
+        if (!okOh) return;
+      }
+      setEditing(null);
+    });
   }
   function move(task: ProjectTask, dir: -1 | 1) {
     const siblings = sortTasks(own.filter(x => x.parent_id === task.parent_id && x.discipline === task.discipline));
@@ -66,15 +110,24 @@ export function ProjectTasksPanel({ t, project, tasks, pendingByTask, loggedTask
     void run(() => onReorder(siblings.map((s, n) => ({ id: s.id, sort_order: n }))));
   }
 
+  const editingLeaf = Boolean(editing?.id && !hasChildren(editing.id));
+  const showOpeningField = Boolean(openingHoursEnabled && editingLeaf && onSetOpeningHours);
+
   const form = editing && (
     <div className="task-form" role="group" aria-label={editing.id ? t.editTask : t.addTask}>
       <div className="task-form-head">{editing.id ? t.editTask : editing.parent ? `${t.addTask} · ${editing.parent.wbs} ${editing.parent.name}` : `${t.addDeliverable} · ${DISCIPLINE_LABEL[editing.discipline]}`}</div>
-      <div className="task-form-fields">
+      <div className={`task-form-fields${showOpeningField ? ' has-opening' : ''}`}>
         <label className="task-form-wbs">{t.wbs}<input className="field-input" value={editing.wbs} onChange={e => setEditing({ ...editing, wbs: e.target.value })} /></label>
         <label className="task-form-name">{t.taskName}<input className="field-input" autoFocus value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })}
           onKeyDown={e => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') setEditing(null); }} /></label>
         <label className="task-form-doc">{t.docType}<input className="field-input" list="task-doc-types" value={editing.doc_type} placeholder="DWG, PDF, Excel…" onChange={e => setEditing({ ...editing, doc_type: e.target.value })} /></label>
         <label className="task-form-weight">{t.weight}<input className="field-input" type="number" min="0.01" step="0.5" value={editing.weight} placeholder={t.weightEqual} onChange={e => setEditing({ ...editing, weight: e.target.value })} /></label>
+        {showOpeningField && (
+          <label className="task-form-opening" title={t.openingHoursHint}>{t.openingHours}
+            <input className="field-input" type="number" min="0" max="100000" step="0.5" value={editing.opening_hours} placeholder="0"
+              onChange={e => setEditing({ ...editing, opening_hours: e.target.value })} />
+          </label>
+        )}
       </div>
       <datalist id="task-doc-types">{['DWG', 'PDF', 'Excel', 'Word', 'PPT'].map(d => <option key={d} value={d} />)}</datalist>
       <div className="task-form-actions">
@@ -87,7 +140,10 @@ export function ProjectTasksPanel({ t, project, tasks, pendingByTask, loggedTask
   return (
     <div className="admin-section tasks-panel">
       <div className="section-header">
-        <h2><span className="code-badge">{project.project_code}</span> {project.name} <span className="records-count">{t.tasksTitle} · {pct(summary.overall)}</span></h2>
+        <h2>
+          <span className="code-badge">{project.project_code}</span> {project.name}
+          <span className="records-count">{t.tasksTitle} · {pct(summary.overall)}{totalOpening > 0 ? ` · +${fmtH(totalOpening)} j ${t.openingHoursShort}` : ''}</span>
+        </h2>
         <div className="section-actions">
           {archivedCount > 0 && (
             <label className="toggle-inline"><input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} /> {t.showArchived} ({archivedCount})</label>
@@ -96,6 +152,33 @@ export function ProjectTasksPanel({ t, project, tasks, pendingByTask, loggedTask
         </div>
       </div>
       <p className="section-note">{t.tasksNote}</p>
+
+      {openingHoursEnabled && (
+        <div className={`tasks-hours-bar${fillHours ? ' is-active' : ''}`}>
+          <label className="tasks-hours-check" title={t.fillHoursHint}>
+            <input type="checkbox" checked={fillHours} onChange={e => setFillHours(e.target.checked)} disabled={busy} />
+            <span>
+              <strong>{t.fillHoursLabel}</strong>
+              <small>{t.fillHoursHint}</small>
+            </span>
+          </label>
+          {onFillOpeningHours && progressedLeafCount > 0 && (
+            <button
+              type="button"
+              className="btn-secondary tasks-hours-backfill"
+              disabled={busy}
+              title={t.fillProjectHint}
+              onClick={() => {
+                if (confirm(t.fillProjectConfirm.replace('{project}', `${project.project_code} ${project.name}`).replace('{n}', String(progressedLeafCount)))) {
+                  void run(() => onFillOpeningHours(project.id));
+                }
+              }}
+            >
+              <Clock size={14} /> {t.fillProjectBtn} ({progressedLeafCount})
+            </button>
+          )}
+        </div>
+      )}
 
       {disciplines.map(d => {
         const dRows = rows.filter(r => r.task.discipline === d);
@@ -112,6 +195,7 @@ export function ProjectTasksPanel({ t, project, tasks, pendingByTask, loggedTask
                 {dRows.map(({ task, depth }) => {
                   const leaf = !hasChildren(task.id);
                   const pending = pendingByTask.get(task.id) ?? 0;
+                  const opening = task.opening_hours ?? 0;
                   return (
                     <li key={task.id} className={`task-row depth-${depth}${task.archived_at ? ' is-archived' : ''}`} style={{ '--depth': depth } as React.CSSProperties}>
                       {editing?.id === task.id ? form : (
@@ -120,12 +204,17 @@ export function ProjectTasksPanel({ t, project, tasks, pendingByTask, loggedTask
                           <span className="task-name">{task.name}
                             {task.doc_type && <span className="task-doc">{task.doc_type}</span>}
                             {task.weight != null && <span className="task-weight" title={t.weight}>×{task.weight}</span>}
+                            {opening > 0 && (
+                              <button type="button" className="task-opening" disabled={busy} title={t.openingHoursHint} onClick={() => startEdit(task)}>
+                                +{fmtH(opening)} j {t.openingHoursShort}
+                              </button>
+                            )}
                             {pending > 0 && <span className="pending-tag">{pending} {t.pendingCount}</span>}
                           </span>
                           <span className="task-progress">
                             {leaf && !task.archived_at ? (
                               <select className="task-progress-select" value={task.progress} disabled={busy} aria-label={`${t.progress} ${task.wbs}`}
-                                onChange={e => void run(() => onSetProgress(task, Number(e.target.value)))}>
+                                onChange={e => void run(() => onSetProgress(task, Number(e.target.value), fillHours))}>
                                 {PROGRESS_STEPS.map((s, i) => <option key={s} value={s}>{pct(s)} {t[`step${i}`]}</option>)}
                               </select>
                             ) : (

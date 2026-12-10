@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  divisionToDiscipline, isLeafTask, missingRequiredTask, nearestStep, pickableTasks, projectProgress, proposalDiff, rollupProgress, taskOptions, taskScope,
+  divisionToDiscipline, isLeafTask, missingRequiredTask, nearestStep, normalizeTasks, openingHoursTarget, pickableTasks, projectProgress, proposalDiff, rollupProgress, taskOptions, taskScope,
   type ProgressProposal, type ProjectTask,
 } from './tasks';
 
@@ -160,5 +160,26 @@ describe('task scope by division', () => {
     expect(missingRequiredTask(ctx('Automation'), line({ project_id: 'Q' }))).toBe(false); // no Automation tasks there
     expect(missingRequiredTask(ctx('Process'), line({}))).toBe(false);
     expect(missingRequiredTask(undefined, line({}))).toBe(false);
+  });
+});
+
+describe('opening hours (v31)', () => {
+  it('computes opening_hours = max(0, round(allocated * progress - logged, 2))', () => {
+    expect(openingHoursTarget(140, 1, 0)).toBe(140);
+    expect(openingHoursTarget(40, 1, 12)).toBe(28);
+    expect(openingHoursTarget(40, 0.5, 12)).toBe(8);
+    expect(openingHoursTarget(40, 0.2, 12)).toBe(0);
+    expect(openingHoursTarget(40, 0, 12)).toBe(0);
+    expect(openingHoursTarget(0, 1, 0)).toBe(0);
+    expect(openingHoursTarget(100, 0.3333, 0)).toBe(33.33);
+  });
+
+  it('normalizes opening_hours and budget_hours from PostgREST string/null values', () => {
+    const out = normalizeTasks([
+      { ...task('a'), progress: '0.8', weight: '2', sort_order: '3', budget_hours: '140.5', opening_hours: '80.25' },
+      { ...task('b'), budget_hours: null, opening_hours: undefined },
+    ]);
+    expect(out[0]).toMatchObject({ progress: 0.8, weight: 2, sort_order: 3, budget_hours: 140.5, opening_hours: 80.25 });
+    expect(out[1]).toMatchObject({ budget_hours: null, opening_hours: 0 });
   });
 });
