@@ -113,6 +113,19 @@ export function buildGantt(data: PhData, plans: Record<string, PlanGet | undefin
   return { rows, links, baselines };
 }
 
+// Format a task row as "Project · Work Type" without duplicating the project name in flat mode (Tim/Tipe/Health).
+export function taskDisplayLabel(row: Pick<GanttRow, 'project' | 'text'>): string {
+  const clean = row.text.replace(/^\d+\.\s*/, '').trim();
+  const project = (row.project ?? '').trim();
+  if (!project) return clean;
+  const prefix = `${project} · `;
+  if (clean.toLowerCase().startsWith(prefix.toLowerCase())) {
+    const rest = clean.slice(prefix.length).replace(/^\d+\.\s*/, '').trim();
+    return rest ? `${project} · ${rest}` : project;
+  }
+  return `${project} · ${clean}`;
+}
+
 // Counts for the header line: how many projects show a Weave plan, how many only MS Project dates.
 export function planCoverage(projects: PhProject[], plans: Record<string, PlanGet | undefined>) {
   const withPlan = projects.filter(p => p.project_id && plans[p.project_id]?.plan).length;

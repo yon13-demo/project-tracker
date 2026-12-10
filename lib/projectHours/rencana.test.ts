@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildGantt, isoDay, laneOf, lastDay, planCoverage, planDiff, rowKind, workdaysBetween, type GanttRow, type PlanGet } from './rencana';
+import { buildGantt, isoDay, laneOf, lastDay, planCoverage, planDiff, rowKind, taskDisplayLabel, workdaysBetween, type GanttRow, type PlanGet } from './rencana';
 import type { PhData, PhProject, PhTypeRow } from './explorer';
 
 const type = (slot: number, o: Partial<PhTypeRow> = {}): PhTypeRow => ({
@@ -77,6 +77,13 @@ describe('buildGantt', () => {
   it('counts plan coverage', () => {
     expect(planCoverage([project(1, { project_id: 'P1' }), project(2, { project_id: 'P2' }), project(3)], { P1: plan, P2: { ...plan, plan: null } }))
       .toEqual({ withPlan: 1, mppOnly: 2, notLinked: 1 });
+  });
+
+  it('taskDisplayLabel avoids duplicating the project name in flat mode', () => {
+    expect(taskDisplayLabel({ project: 'Paragon', text: '8. Test and Commissioning' })).toBe('Paragon · Test and Commissioning');
+    expect(taskDisplayLabel({ project: 'Paragon', text: 'Paragon · Test and Commissioning' })).toBe('Paragon · Test and Commissioning');
+    expect(taskDisplayLabel({ project: 'Paragon', text: 'Paragon · 8. Test and Commissioning' })).toBe('Paragon · Test and Commissioning');
+    expect(taskDisplayLabel({ project: '', text: '5. PLC Programming' })).toBe('PLC Programming');
   });
 });
 

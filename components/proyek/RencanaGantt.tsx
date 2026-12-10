@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Flag, Maximize2, Redo2, RotateCcw, Save, Search, Undo2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { addDays, fmtDate, type PhData } from '@/lib/projectHours/explorer';
-import { buildGantt, isoDay, lastDay, planDiff, workdaysBetween, type GanttLink, type GanttRow, type PlanGet, type TeamMember } from '@/lib/projectHours/rencana';
+import { buildGantt, isoDay, lastDay, planDiff, taskDisplayLabel, workdaysBetween, type GanttLink, type GanttRow, type PlanGet, type TeamMember } from '@/lib/projectHours/rencana';
 import { deadlineStatus, fitLevel, shownIds } from '@/lib/projectHours/rencanaView';
 import { bottlenecks, effortDays, personLoads, type LoadItem, type Loads } from '@/lib/projectHours/rencanaLoad';
 import { analyzeSchedule, propagateFromTasks, solveSchedule } from '@/lib/projectHours/rencanaSchedule';
@@ -237,7 +237,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
   const bnecks = useMemo(() => bottlenecks(loads, hpd, today, wpw, holidaySet).filter(b => nameOf.has(b.person)), [loads, hpd, today, wpw, holidaySet, nameOf]);
   useEffect(() => { setBnFocus(f => (f != null && f >= bnecks.length ? null : f)); }, [bnecks.length]);
   const focusItems = useMemo(() => new Set(bnFocus != null ? bnecks[bnFocus]?.items ?? [] : []), [bnFocus, bnecks]);
-  const labelOf = (id: string) => { const t = tasks.find(x => String(x.id) === id); return t ? `${t.project} · ${t.text.replace(/^\d+\.\s*/, '')}` : id; };
+  const labelOf = (id: string) => { const t = tasks.find(x => String(x.id) === id); return t ? taskDisplayLabel(t) : id; };
   const picText = (t: GanttRow) => (t.assigned?.length ? t.assigned.map(id => nameOf.get(id) ?? '?').join(', ') : t.pic ?? '');
 
   // Signals & Health status per task
@@ -338,7 +338,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     const t = tasks.find(x => String(x.id) === rowId);
     if (!t) return;
     const who = nameOf.get(person) ?? person;
-    if (t.assigned?.includes(person)) { setMsg({ kind: 'error', text: `${who} sudah PIC ${t.project} · ${t.text}.` }); return; }
+    if (t.assigned?.includes(person)) { setMsg({ kind: 'error', text: `${who} sudah PIC ${taskDisplayLabel(t)}.` }); return; }
     const nextAssigned = [...new Set([...(t.assigned ?? []), person])].sort();
     let patch: Partial<GanttRow> = { assigned: nextAssigned };
     let note = '';
@@ -359,7 +359,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
       }
     }
     handleEditTask(rowId, patch, { propagate: true });
-    setMsg({ kind: 'ok', text: `${who} → ${t.project} · ${t.text}${note}. Periksa beban, lalu Simpan.` });
+    setMsg({ kind: 'ok', text: `${who} → ${taskDisplayLabel(t)}${note}. Periksa beban, lalu Simpan.` });
   }, [tasks, nameOf, effortOn, wpw, holidaySet, handleEditTask]);
 
   // Scissors cut
@@ -377,7 +377,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     }, { propagate: true });
     const nextStart = (r.segs ?? []).map(x => x.start).filter(x => x >= at).sort()[0];
     if (nextStart) ganttRef.current?.playCutAnimation(rowId, at, nextStart);
-    setMsg({ kind: 'ok', text: `${t.project} · ${t.text}: dijeda ${cutDays} hari kerja mulai ${fmtDate(at)}; selesai ${fmtDate(f0)} → ${fmtDate(r.finish)}. Ubah atau hapus jedanya di editor (klik dua kali), lalu Simpan.` });
+    setMsg({ kind: 'ok', text: `${taskDisplayLabel(t)}: dijeda ${cutDays} hari kerja mulai ${fmtDate(at)}; selesai ${fmtDate(f0)} → ${fmtDate(r.finish)}. Ubah atau hapus jedanya di editor (klik dua kali), lalu Simpan.` });
   }, [tasks, cutDays, wpw, holidaySet, handleEditTask]);
 
   // Full auto-schedule ("Jadwalkan otomatis")
@@ -417,10 +417,17 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     setTimeout(() => ganttRef.current?.scrollToDate(s, 20), 60);
   };
 
-  const focusBottleneck = (i: number | null) => {
+  const focusBottleneck = (i: number | null, targetId?: string, atIso?: string) => {
     setBnFocus(i);
     const b = i == null ? null : bnecks[i];
-    if (b) ganttRef.current?.scrollToRow(b.items[0], b.start);
+    if (!b) return;
+    const rowId = targetId ?? b.items[0];
+    if (!rowId) return;
+    if ((shownSet && !shownSet.has(rowId)) || (actionSet && !actionSet.has(rowId))) {
+      setMsg({ kind: 'error', text: `${labelOf(rowId)} sedang tersembunyi oleh filter aktif.` });
+      return;
+    }
+    ganttRef.current?.scrollToRow(rowId, atIso ?? b.start);
   };
 
   // RPC actions
@@ -609,8 +616,8 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
       {/* Team LoadBar above Gantt */}
       {pane === 'gantt' && loadOn && (
         <LoadBar members={members} colorOf={colorOf} loads={loads} hpd={hpd} today={today} canPlan={canPlan}
-          bottlenecks={bnecks} focus={bnFocus} onFocus={focusBottleneck}
-          onShow={id => ganttRef.current?.scrollToRow(id, bnFocus != null ? bnecks[bnFocus]?.start : undefined)} labelOf={labelOf} />
+          bottlenecks={bnecks} focus={bnFocus} onFocus={i => focusBottleneck(i)}
+          onShow={(id, idx, at) => focusBottleneck(idx, id, at)} labelOf={labelOf} />
       )}
 
       {/* Custom Open-Source Gantt */}
