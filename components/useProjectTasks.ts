@@ -20,18 +20,25 @@ export function useProjectTasks(userId: string | null, isAdmin: boolean, t: any)
   const [openingHoursEnabled, setOpeningHoursEnabled] = useState(false);
   const [tasks, setTasks] = useState<ProjectTask[]>([]);
   const [proposals, setProposals] = useState<ProgressProposal[]>([]);
+  const [adminOverrideByTask, setAdminOverrideByTask] = useState<Map<string, number>>(new Map());
   const [preferred, setPreferred] = useState<Discipline | null>(null);
 
   const loadProposals = useCallback(async () => {
     if (!userId) return;
     const since = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10);
-    const [mine, open] = await Promise.all([
+    const [mine, open, adminEdits] = await Promise.all([
       supabase.from('task_progress_updates').select(PROPOSAL_COLUMNS).eq('user_id', userId).gte('log_date', since),
       isAdmin ? supabase.from('task_progress_updates').select(PROPOSAL_COLUMNS).eq('status', 'pending') : Promise.resolve({ data: [], error: null }),
+      isAdmin ? supabase.from('task_progress_updates').select('task_id').eq('note', 'Diatur admin') : Promise.resolve({ data: [], error: null }),
     ]);
     const byId = new Map<string, ProgressProposal>();
     for (const p of normalizeProposals([...(mine.data ?? []), ...(open.data ?? [])])) byId.set(p.id, p);
     setProposals([...byId.values()]);
+    const counts = new Map<string, number>();
+    for (const r of (adminEdits.data ?? []) as { task_id?: string }[]) {
+      if (r.task_id) counts.set(r.task_id, (counts.get(r.task_id) ?? 0) + 1);
+    }
+    setAdminOverrideByTask(counts);
   }, [userId, isAdmin]);
 
   const reload = useCallback(async () => {
@@ -143,6 +150,76 @@ export function useProjectTasks(userId: string | null, isAdmin: boolean, t: any)
     }
     await reload();
   }
+  async function resetTaskOverrides(task: ProjectTask, opts: { progress?: boolean; hours?: boolean } = {}) {
+    const resetProgress = opts.progress ?? true;
+    const resetHours = opts.hours ?? true;
+    const { data, error } = await supabase.rpc('reset_task_admin_overrides', {
+      p_task: task.id, p_reset_progress: resetProgress, p_reset_hours: resetHours,
+    });
+    if (error) {
+      // Fallback when schema-v34 has not been applied yet and only opening_hours is being cleared.
+      if (!resetProgress && resetHours && /reset_task_admin_overrides|schema cache|function/i.test(error.message)) {
+        await setOpeningHours(task, 0);
+        return;
+      }
+      showAlert(/reset_task_admin_overrides|schema cache|function/i.test(error.message) ? t.resetNeedsV34 : error.message);
+      return;
+    }
+    const d = (data ?? {}) as { progress?: number; opening_hours?: number; deleted_updates?: number };
+    showStatus(t.resetTaskDone
+      .replace('{name}', `${task.wbs} ${task.name}`)
+      .replace('{p}', `${Math.round(Number(d.progress ?? 0) * 100)}%`));
+    await reload();
+  }
+  async function resetProjectOpeningHours(projectId: string, discipline?: Discipline) {
+    const { data, error } = await supabase.rpc('reset_project_opening_hours', {
+      p_project: projectId, p_discipline: discipline ?? null,
+    });
+    if (error) {
+      // Fallback before schema-v34: zero each task's opening_hours using existing v31 set_task_opening_hours RPC.
+      if (/reset_project_opening_hours|schema cache|function/i.test(error.message) && openingHoursEnabled) {
+        const targets = tasks.filter(x => x.project_id === projectId && !x.archived_at && (x.opening_hours ?? 0) > 0 && (!discipline || x.discipline === discipline));
+        let cleared = 0;
+        let total = 0;
+        for (const item of targets) {
+          const r = await supabase.rpc('set_task_opening_hours', { p_task: item.id, p_hours: 0 });
+          if (r.error) { showAlert(r.error.message); break; }
+          cleared++;
+          total += item.opening_hours ?? 0;
+        }
+        showStatus(cleared > 0
+          ? t.clearOpeningDone.replace('{n}', String(cleared)).replace('{h}', fmtH(total))
+          : t.clearOpeningNone);
+        await reload();
+        return;
+      }
+      showAlert(error.message);
+      return;
+    }
+    const d = (data ?? {}) as { cleared?: number; total_cleared_hours?: number };
+    const cleared = Number(d.cleared ?? 0);
+    const total = Number(d.total_cleared_hours ?? 0);
+    showStatus(cleared > 0
+      ? t.clearOpeningDone.replace('{n}', String(cleared)).replace('{h}', fmtH(total))
+      : t.clearOpeningNone);
+    await reload();
+  }
+  async function resetProjectOverrides(projectId: string, discipline?: Discipline) {
+    const { data, error } = await supabase.rpc('reset_project_admin_overrides', {
+      p_project: projectId, p_discipline: discipline ?? null,
+    });
+    if (error) {
+      showAlert(/reset_project_admin_overrides|schema cache|function/i.test(error.message) ? t.resetNeedsV34 : error.message);
+      return;
+    }
+    const d = (data ?? {}) as { tasks_reset?: number; deleted_updates?: number; cleared_hours?: number };
+    const n = Number(d.tasks_reset ?? 0);
+    const h = Number(d.cleared_hours ?? 0);
+    showStatus(n > 0
+      ? t.resetProjectDone.replace('{n}', String(n)).replace('{h}', fmtH(h))
+      : t.resetProjectNone);
+    await reload();
+  }
   async function review(ids: string[], approve: boolean, note: string) {
     const { data, error } = await supabase.rpc('review_task_progress', { p_ids: ids, p_approve: approve, p_note: note || null });
     if (error) { showAlert(error.message); return; }
@@ -151,7 +228,8 @@ export function useProjectTasks(userId: string | null, isAdmin: boolean, t: any)
   }
 
   return {
-    enabled, openingHoursEnabled, tasks, proposals, preferred, reload,
-    saveDayProposals, saveTask, reorder, deleteTask, setProgress, setOpeningHours, fillProjectOpeningHours, review,
+    enabled, openingHoursEnabled, tasks, proposals, adminOverrideByTask, preferred, reload,
+    saveDayProposals, saveTask, reorder, deleteTask, setProgress, setOpeningHours, fillProjectOpeningHours,
+    resetTaskOverrides, resetProjectOpeningHours, resetProjectOverrides, review,
   };
 }
