@@ -4,6 +4,8 @@
 // over two tasks, hours only on assignments) are still read: every choice made here is shown in the preview before saving.
 // Plain TypeScript (no DOMParser), so the same code runs in the browser and in the tests.
 
+import { PH_DISCIPLINES, type PhDiscipline } from './discipline';
+
 // ─── A small XML reader (MS Project's export is machine-written and regular) ───────
 export type XNode = { name: string; attrs: Record<string, string>; children: XNode[]; text: string };
 
@@ -62,7 +64,7 @@ const txt = (n: XNode | undefined, name: string) => kid(n, name)?.text ?? '';
 export type LinkType = 'FF' | 'FS' | 'SF' | 'SS';
 export type MsTask = {
   uid: number; id: number; name: string; wbs: string; outline: number; summary: boolean; parent: number | null;
-  start: string | null; finish: string | null; work: number; text1: string;
+  start: string | null; finish: string | null; work: number; text1: string; text2?: string;
   durationH: number; manual: boolean; deadline: string | null; percent: number;   // for writing back (msprojectWrite.ts)
   actualStart: string | null; actualFinish: string | null; actualDurH: number;    // work already done in MS Project
   baseline: { start: string | null; finish: string | null; work: number } | null;
@@ -75,7 +77,8 @@ export type MsFile = { title: string; savedAt: string | null; revision: string |
   // the date the progress in the file is "as of": MS Project's Status date, else its Current date (v28: the weekly status)
   statusDate: string | null };
 
-const TEXT1 = '188743731';                      // MS Project's field id of Text1 ("Weave Tipe", rule 4)
+const TEXT1 = '188743731';                      // MS Project's field id of Text1 ("Weave Tipe" — Automation)
+const TEXT2 = '188743732';                      // MS Project's field id of Text2 ("Weave Process" — Process)
 const LINK: Record<string, LinkType> = { 0: 'FF', 1: 'FS', 2: 'SF', 3: 'SS' };
 const day = (v: string) => (/^\d{4}-\d\d-\d\d/.test(v) ? v.slice(0, 10) : null);
 // "PT40H0M0S" (also "P2DT4H…", days of 8 h) → hours
@@ -114,6 +117,7 @@ export function readMsProject(xml: string, fileName: string): MsFile {
       durationH: durationHours(txt(t, 'Duration')), manual: txt(t, 'Manual') === '1', deadline: day(txt(t, 'Deadline')), percent: +txt(t, 'PercentComplete') || 0,
       actualStart: day(txt(t, 'ActualStart')), actualFinish: day(txt(t, 'ActualFinish')), actualDurH: durationHours(txt(t, 'ActualDuration')),
       text1: kids(t, 'ExtendedAttribute').find(e => txt(e, 'FieldID') === TEXT1)?.children.find(c => c.name === 'Value')?.text.trim() ?? '',
+      text2: kids(t, 'ExtendedAttribute').find(e => txt(e, 'FieldID') === TEXT2)?.children.find(c => c.name === 'Value')?.text.trim() ?? '',
       baseline: b0 && (day(txt(b0, 'Start')) || day(txt(b0, 'Finish'))) ? { start: day(txt(b0, 'Start')), finish: day(txt(b0, 'Finish')), work: durationHours(txt(b0, 'Work')) } : null,
       preds: kids(t, 'PredecessorLink').map(l => ({ uid: +txt(l, 'PredecessorUID'), type: LINK[txt(l, 'Type')] ?? 'FS', lagDays: Math.round((+txt(l, 'LinkLag') || 0) / 4800) })),
       resources: [...new Set(asg.map(a => a.res).filter(Boolean))],
@@ -172,11 +176,14 @@ export function findRoots(f: MsFile, code: string) {
     .map(({ i: _i, ...r }) => r);
 }
 
-// ─── The 8 work types ───────────────────────────────────────────────────────
-export const WEAVE_TYPES = ['Panel Arrangement & Wiring Diagram', 'IO List & Load List', 'Item List & Automation Configuration',
-  'Function Analysis', 'PLC Programming', 'HMI Programming', 'FAT', 'Test and Commissioning'];
+// ─── The 8 work types (per discipline) ─────────────────────────────────────────
+export const WEAVE_TYPES = [...PH_DISCIPLINES.electrical_automation.types];
+export const PROCESS_TYPES = [...PH_DISCIPLINES.process.types];
+export function typesForDiscipline(discipline: PhDiscipline = 'electrical_automation'): string[] {
+  return [...PH_DISCIPLINES[discipline].types];
+}
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-// The type names, and the parts a file may split a type into (the L'Oréal R3 export: "Panel Arrangment", "Wiring Diagram" …).
+// Automation type names and known split parts (L'Oréal R3 export: "Panel Arrangment", "Wiring Diagram", "PLC Program" …).
 const ALIASES: Record<string, number> = {
   panelarrangementwiringdiagram: 1, panelarrangement: 1, panelarrangment: 1, wiringdiagram: 1,
   iolistloadlist: 2, iolist: 2, loadlist: 2,
@@ -185,6 +192,19 @@ const ALIASES: Record<string, number> = {
   plcprogramming: 5, plcprogram: 5, hmiprogramming: 6, hmiprogram: 6,
   fat: 7, factoryacceptancetest: 7,
   testandcommissioning: 8, testcommissioning: 8,
+};
+// Process Engineering Option B work types (slots 1–5 live inside "Process Engineering" summary; 6–8 can live anywhere in project).
+const PROCESS_DESIGN_ALIASES: Record<string, number> = {
+  pid: 1, pipinginstrumentationdiagram: 1, pipingandinstrumentationdiagram: 1,
+  processdescription: 2, processphilosophy: 2,
+  itemlist: 3, processitemlist: 3, equipmentlist: 3,
+  calculation: 4, calculations: 4, processcalculation: 4, sizingcalculation: 4,
+  itemspecification: 5, itemspec: 5, datasheet: 5, datasheets: 5, processspecification: 5,
+};
+const PROCESS_GLOBAL_ALIASES: Record<string, number> = {
+  pidapproval: 6, processapproval: 6,
+  procurementtechnicalsupport: 7, procurementtechnical: 7, vendorreview: 7, tbe: 7,
+  commissioningvalidation: 8, processcommissioning: 8, processvalidation: 8,
 };
 export type Person = { id: string; full_name: string; name: string; aliases?: string[] };   // aliases: v24 ph_person_alias
 export type MsTypeRow = {
@@ -224,17 +244,34 @@ export function matchPerson(name: string, team: Person[]): Person | null {
 // "… Automation …" design summary when there is one (FAT and Commissioning also exist as general summaries, rule 2).
 // A task that is a type takes its sub-tasks along as detail; several tasks of one type become one: earliest start to
 // latest finish, hours added.
-// Text1 "Weave Tipe": one number 1–8, or a list ("5,6" = one task for PLC and HMI).
-export function slotsOfText1(v: string): number[] {
-  const out = v.split(/[,;/\s]+/).map(x => Number(x)).filter(n => Number.isInteger(n) && n >= 1 && n <= 8);
+// Text1 "Weave Tipe" (Automation: "1".."8") or Text2 "Weave Process" / Text1 "P1..P8" (Process).
+export function slotsOfText1(v: string, discipline: PhDiscipline = 'electrical_automation'): number[] {
+  const parts = v.split(/[,;/\s]+/).map(x => x.trim()).filter(Boolean);
+  const out = parts.map(x => {
+    if (discipline === 'process') {
+      const m = /^p?([1-8])$/i.exec(x);
+      return m ? Number(m[1]) : NaN;
+    }
+    return Number(x);
+  }).filter(n => Number.isInteger(n) && n >= 1 && n <= 8);
   return [...new Set(out)];
 }
-// The template's own names (files that do not follow rule 2 yet): a guess, shown as such. "Automation Programming" is PLC
-// and HMI in one task; FAT is the summary or task called FAT (else the first "FAT …" that is not "Pre FAT"); Test and
-// Commissioning is the commissioning summary.
-function templateGuess(inRoot: MsTask[], taken: Set<number>): Map<number, number[]> {
+// The template's own names (files that do not follow rule 2 yet): a guess, shown as such.
+function templateGuess(inRoot: MsTask[], taken: Set<number>, discipline: PhDiscipline = 'electrical_automation'): Map<number, number[]> {
   const out = new Map<number, number[]>();
   const free = inRoot.filter(t => !taken.has(t.uid));
+  if (discipline === 'process') {
+    const appr = free.find(t => /\bp&?id\b.*approv/i.test(t.name));
+    if (appr) out.set(appr.uid, [6]);
+    const procSup = free.find(t => !t.summary && /process\s+component/i.test(t.name))
+      ?? free.find(t => !t.summary && /^process$/i.test(t.name.trim()));
+    if (procSup) out.set(procSup.uid, [7]);
+    const com = free.find(t => t.summary && /commis/i.test(t.name))
+      ?? free.find(t => /commis/i.test(t.name))
+      ?? free.find(t => /water\s*test|cleaning.*passivation|sat\b/i.test(t.name));
+    if (com) out.set(com.uid, [8]);
+    return out;
+  }
   const prog = free.find(t => key(t.name) === 'automationprogramming');
   if (prog) out.set(prog.uid, [5, 6]);
   const fat = free.find(t => t.summary && key(t.name) === 'fat') ?? free.find(t => key(t.name) === 'fat')
@@ -245,11 +282,17 @@ function templateGuess(inRoot: MsTask[], taken: Set<number>): Map<number, number
   return out;
 }
 
-export function mapTypes(f: MsFile, root: number, team: Person[], picks: Record<number, number[]> = {}): MsMapping {
+export function mapTypes(
+  f: MsFile, root: number, team: Person[], picks: Record<number, number[]> = {},
+  discipline: PhDiscipline = 'electrical_automation',
+): MsMapping {
+  const typeNames = typesForDiscipline(discipline);
   const byUid = new Map(f.tasks.map(t => [t.uid, t]));
   const under = (t: MsTask, top: number) => { for (let p = t.parent; p != null; p = byUid.get(p)?.parent ?? null) if (p === top) return true; return false; };
   const inRoot = f.tasks.filter(t => under(t, root));
-  const designs = inRoot.filter(t => t.summary && /automation/i.test(t.name));
+  const designs = discipline === 'process'
+    ? inRoot.filter(t => t.summary && /process\s*eng/i.test(t.name))
+    : inRoot.filter(t => t.summary && /automation/i.test(t.name));
   const inDesign = (t: MsTask) => !designs.length || designs.some(d => t.uid === d.uid || under(t, d.uid));
   const slotOf = new Map<number, number[]>();
   const how = new Map<number, MsTypeRow['how']>();
@@ -257,18 +300,25 @@ export function mapTypes(f: MsFile, root: number, team: Person[], picks: Record<
     slotOf.set(uid, [...new Set([...(slotOf.get(uid) ?? []), ...slots])]);
     for (const s of slots) if (!how.has(s) || how.get(s) === 'template') how.set(s, h);
   };
-  // 1. a planner's pick for a type wins; 2. Text1; 3. the 8 names (inside any automation design/programming summary when present)
+  // 1. a planner's pick for a type wins; 2. Text1 / Text2; 3. the 8 names (inside this discipline's summary when present)
   const picked = new Set(Object.keys(picks).map(Number).filter(s => (picks[s] ?? []).length));
   for (const s of picked) for (const uid of picks[s]) if (byUid.has(uid)) add(uid, [s], 'pick');
   for (const t of inRoot) {
     if (t.parent != null && [...slotOf.keys()].some(u => under(t, u))) continue;          // detail of a type
-    const listed = slotsOfText1(t.text1).filter(s => !picked.has(s));
-    const s = listed.length ? listed : inDesign(t) && ALIASES[key(t.name)] && !picked.has(ALIASES[key(t.name)]) ? [ALIASES[key(t.name)]] : [];
+    const tagRaw = discipline === 'process'
+      ? (t.text2 || (/^p[1-8]\b/i.test(t.text1) ? t.text1 : ''))
+      : t.text1;
+    const listed = slotsOfText1(tagRaw, discipline).filter(s => !picked.has(s));
+    const k = key(t.name);
+    const byName = discipline === 'process'
+      ? (PROCESS_GLOBAL_ALIASES[k] ?? (inDesign(t) ? PROCESS_DESIGN_ALIASES[k] : undefined))
+      : (inDesign(t) ? ALIASES[k] : undefined);
+    const s = listed.length ? listed : byName && !picked.has(byName) ? [byName] : [];
     if (s.length) add(t.uid, s, listed.length ? 'text1' : 'name');
   }
   // 4. the template's names, for the types still missing
-  const missingNow = new Set(WEAVE_TYPES.map((_, i) => i + 1).filter(s => ![...slotOf.values()].some(v => v.includes(s))));
-  for (const [uid, slots] of templateGuess(inRoot.filter(t => ![...slotOf.keys()].some(u => u === t.uid || under(t, u))), new Set(slotOf.keys()))) {
+  const missingNow = new Set(typeNames.map((_, i) => i + 1).filter(s => ![...slotOf.values()].some(v => v.includes(s))));
+  for (const [uid, slots] of templateGuess(inRoot.filter(t => ![...slotOf.keys()].some(u => u === t.uid || under(t, u))), new Set(slotOf.keys()), discipline)) {
     const want = slots.filter(s => missingNow.has(s));
     if (want.length) add(uid, want, 'template');
   }
@@ -277,7 +327,7 @@ export function mapTypes(f: MsFile, root: number, team: Person[], picks: Record<
     for (const [u, s] of slotOf) { const t = byUid.get(uid); if (t && under(t, u)) return s; }
     return [];
   };
-  const rows: MsTypeRow[] = WEAVE_TYPES.map((name, i) => {
+  const rows: MsTypeRow[] = typeNames.map((name, i) => {
     const slot = i + 1;
     const own = inRoot.filter(t => slotOf.get(t.uid)?.includes(slot));
     const detail = inRoot.filter(t => !slotOf.has(t.uid) && own.some(o => under(t, o.uid)));

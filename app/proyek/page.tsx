@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Search, Upload } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { Gate, Nav, TABS, type PhAccess, type TabId } from '@/components/proyek/Shell';
+import { Gate, Nav, TABS, useDivision, type PhAccess, type TabId } from '@/components/proyek/Shell';
+import { PH_DISCIPLINES, withDivisionParam, type PhDiscipline } from '@/lib/projectHours/discipline';
 import { allLogPics, filterData, filtersFromParams, filtersToParams, fmtDate, NO_FILTERS, PERIODS, periodOf, periodRange, type Filters, type PeriodPreset, type PhData } from '@/lib/projectHours/explorer';
 import { Choices, Menu, summary } from '@/components/proyek/Menu';
 import { readScope, writeScope } from '@/lib/projectHours/scope';
@@ -21,6 +22,7 @@ export default function ProyekPage() {
 }
 
 function Explorer({ access, name }: { access: PhAccess; name: string }) {
+  const [division, setDivision] = useDivision(access);
   const [tab, setTab] = useState<TabId>('ringkasan');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [ready, setReady] = useState(false);
@@ -43,18 +45,33 @@ function Explorer({ access, name }: { access: PhAccess; name: string }) {
     if (!ready) return;
     const p = filtersToParams(filters);
     if (tab !== 'ringkasan') p.set('tab', tab);
+    if (division === 'process') p.set('div', 'process');
     const qs = p.toString();
     window.history.replaceState(null, '', qs ? `?${qs}` : window.location.pathname);
     writeScope({ project: filters.project, type: filters.type, pic: filters.pic, from: filters.from, to: filters.to });
-  }, [tab, filters, ready]);
+  }, [tab, filters, division, ready]);
 
-  const load = useCallback(async (asOf: string) => {
+  const load = useCallback(async (asOf: string, div: PhDiscipline) => {
     setError(null);
-    const { data: d, error: e } = await supabase.rpc('ph_explorer', { p: asOf ? { as_of: asOf } : {} });
+    const payload: Record<string, string> = {};
+    if (asOf) payload.as_of = asOf;
+    if (div !== 'electrical_automation') payload.discipline = div;
+    const { data: d, error: e } = await supabase.rpc('ph_explorer', { p: payload });
     if (e) return setError(e.message);
     setData(d as PhData);
   }, []);
-  useEffect(() => { if (ready) load(filters.asOf); }, [ready, filters.asOf, load]);
+  useEffect(() => {
+    if (!ready) return;
+    setOpen(null);
+    setData(null);
+    load(filters.asOf, division);
+  }, [ready, filters.asOf, division, load]);
+
+  const onDivision = (next: PhDiscipline) => {
+    if (next === division) return;
+    setFilters(f => ({ ...NO_FILTERS, q: f.q }));
+    setDivision(next);
+  };
 
   const view = useMemo(() => (data ? filterData(data, filters) : null), [data, filters]);
   const set = (patch: Partial<Filters>) => setFilters(f => ({ ...f, ...patch }));
@@ -62,26 +79,38 @@ function Explorer({ access, name }: { access: PhAccess; name: string }) {
 
   return (
     <div className="ph-wrap">
-      <Nav tab={tab} onTab={t => { setTab(t); window.scrollTo({ top: 0 }); }} name={name} access={access}>
+      <Nav tab={tab} onTab={t => { setTab(t); window.scrollTo({ top: 0 }); }} name={name} access={access} division={division} onDivision={onDivision}>
         <label className="ph-search"><Search size={15} aria-hidden="true" /><input placeholder="Cari proyek" value={filters.q} onChange={e => set({ q: e.target.value })} aria-label="Cari proyek" /></label>
       </Nav>
 
       {error && <div className="ph-note error" role="alert" style={{ marginBottom: 16 }}>{error}</div>}
       {!data && !error && <div className="ph-grid ph-g4">{[0, 1, 2, 3].map(i => <div key={i} className="ph-skeleton" />)}</div>}
-      {data && !data.upload && (
+      {data && (!data.upload || (division === 'process' && !data.projects.length)) && (
         <div className="ph-center"><div className="ph-card">
-          <h1 className="ph-title" style={{ fontSize: 28 }}>Belum ada data</h1>
-          <p className="ph-muted">Data muncul di sini dan di TV setelah workbook Project Hour Tracker di-upload.</p>
-          {access.can_upload && <a className="ph-btn ph-btn-primary" style={{ justifyContent: 'center' }} href="/proyek/upload"><Upload size={15} />Upload workbook</a>}
+          <h1 className="ph-title" style={{ fontSize: 28 }}>Belum ada data {PH_DISCIPLINES[division].shortLabel}</h1>
+          {division === 'process' ? (
+            <>
+              <p className="ph-muted">Divisi Process berjalan langsung di Weave tanpa file Excel. Buat plan di Rencana atau impor jadwal dari MS Project XML.</p>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+                <a className="ph-btn ph-btn-primary" href={withDivisionParam('/proyek/rencana', division)}>Buka Rencana Process</a>
+                <a className="ph-btn" href={withDivisionParam('/proyek/mpp', division)}>Impor MS Project</a>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="ph-muted">Data muncul di sini dan di TV setelah workbook Project Hour Tracker di-upload.</p>
+              {access.can_upload && <a className="ph-btn ph-btn-primary" style={{ justifyContent: 'center' }} href="/proyek/upload"><Upload size={15} />Upload workbook</a>}
+            </>
+          )}
         </div></div>
       )}
 
-      {data?.upload && view && (
+      {data?.upload && (division !== 'process' || data.projects.length > 0) && view && (
         <>
           <FilterBar data={data} filters={filters} set={set} tab={tab} />
           {tab === 'ringkasan' && <RingkasanTab data={view} onOpen={setOpen} onShowLog={() => { setTab('log'); window.scrollTo({ top: 0 }); }} />}
           {tab === 'log' && <LogJamTab data={view} onOpenProject={setOpen} onFilterPic={pic => set({ pic: filters.pic.includes(pic) ? [] : [pic] })} />}
-          {tab === 'proyek' && <ProyekTab data={view} all={data} canUpload={access.can_upload} health={filters.health} setHealth={h => set({ health: h })} onOpen={setOpen} />}
+          {tab === 'proyek' && <ProyekTab data={view} all={data} canUpload={access.can_upload && division === 'electrical_automation'} health={filters.health} setHealth={h => set({ health: h })} onOpen={setOpen} />}
           {tab === 'tim' && <TimTab data={view} />}
           {tab === 'timeline' && <TimelineTab data={view} from={filters.from} to={filters.to} />}
           {tab === 'laporan' && <LaporanTab data={view} />}

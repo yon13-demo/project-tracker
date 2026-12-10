@@ -144,15 +144,25 @@ export function RingkasanTab({ data, onOpen, onShowLog }: { data: PhData; onOpen
           })}</div>
         </section>
         <section className="ph-card">
-          <div className="ph-card-title">Upload terakhir</div>
+          <div className="ph-card-title">{data.upload?.native ? 'Sumber data' : 'Upload terakhir'}</div>
           {data.upload && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <strong style={{ wordBreak: 'break-all' }}>{data.upload.file_name}</strong>
-              <span className="ph-muted">{when(data.upload.uploaded_at)} · {data.upload.uploaded_by ?? '–'}</span>
-              <span className="ph-muted">Export MS Project: {fmtDate(data.upload.mpp_export_date, 'long')}</span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{data.upload.check_ok
-                ? <><CheckCircle2 size={16} color="var(--ph-green)" />Angka cocok dengan workbook</>
-                : <><XCircle size={16} color="var(--ph-red)" />Ada angka yang berbeda dari workbook</>}</span>
+              {data.upload.native ? (
+                <>
+                  <span className="ph-muted">Sinkron langsung dari Log Harian, Tugas, Rencana &amp; MS Project Weave</span>
+                  {data.upload.mpp_export_date && <span className="ph-muted">Status MS Project terakhir: {fmtDate(data.upload.mpp_export_date, 'long')}</span>}
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={16} color="var(--ph-green)" />100% Weave-native (tanpa file Excel)</span>
+                </>
+              ) : (
+                <>
+                  <span className="ph-muted">{when(data.upload.uploaded_at)} · {data.upload.uploaded_by ?? '–'}</span>
+                  <span className="ph-muted">Export MS Project: {fmtDate(data.upload.mpp_export_date, 'long')}</span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{data.upload.check_ok
+                    ? <><CheckCircle2 size={16} color="var(--ph-green)" />Angka cocok dengan workbook</>
+                    : <><XCircle size={16} color="var(--ph-red)" />Ada angka yang berbeda dari workbook</>}</span>
+                </>
+              )}
             </div>
           )}
         </section>

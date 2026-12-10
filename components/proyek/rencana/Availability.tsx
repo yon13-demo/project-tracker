@@ -8,19 +8,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { type PhDiscipline } from '@/lib/projectHours/discipline';
 import { fmtDate } from '@/lib/projectHours/explorer';
 import { cellLoad, isWorkday, weekOf, type Loads } from '@/lib/projectHours/rencanaLoad';
 
 type Avail = { level: 'names'; people: { id: string; days: { day: string; half: boolean }[] }[] } | { level: 'counts'; counts: { day: string; n: number }[] };
 type Props = { members: { id: string; name: string }[]; colorOf: Map<string, string>; loads: Loads; hpd: number; wpw: number; holidays: Set<string>;
-  today: string; labelOf: (id: string) => string };
+  today: string; labelOf: (id: string) => string; division?: PhDiscipline };
 const WEEKS = 6;
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const nf = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 });
 const DOW = ['S', 'S', 'R', 'K', 'J', 'S', 'M'];   // Senin … Minggu
 const initials = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('');
 
-export default function Availability({ members, colorOf, loads, hpd, wpw, holidays, today, labelOf }: Props) {
+export default function Availability({ members, colorOf, loads, hpd, wpw, holidays, today, labelOf, division = 'electrical_automation' }: Props) {
   const [offset, setOffset] = useState(0);
   const from = addDays(weekOf(today), offset * 7 * WEEKS), to = addDays(from, WEEKS * 7 - 1);
   const days = useMemo(() => Array.from({ length: WEEKS * 7 }, (_, i) => addDays(from, i)), [from]);
@@ -29,13 +30,15 @@ export default function Availability({ members, colorOf, loads, hpd, wpw, holida
   useEffect(() => {
     let off = false;
     setErr(null);
-    supabase.rpc('ph_availability', { p_from: from, p_to: to }).then(({ data, error }) => {
+    const args: Record<string, string> = { p_from: from, p_to: to };
+    if (division !== 'electrical_automation') args.p_discipline = division;
+    supabase.rpc('ph_availability', args).then(({ data, error }) => {
       if (off) return;
       if (error) { setAv(null); setErr(/ph_availability|function/i.test(error.message) ? 'Ketersediaan perlu migration v22 di Supabase.' : error.message); }
       else setAv(data as Avail);
     });
     return () => { off = true; };
-  }, [from, to]);
+  }, [from, to, division]);
 
   const offOf = useMemo(() => {
     const m = new Map<string, Map<string, boolean>>();

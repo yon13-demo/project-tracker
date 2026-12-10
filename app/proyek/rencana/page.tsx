@@ -1,12 +1,13 @@
 'use client';
 
 // Rencana: every active project's plan in one open-source custom Gantt (no external Gantt library).
-// Data: ph_explorer() for the projects and their MS Project dates, then ph_plan_get() for each project linked to Weave
-// (schema v12), holidays from ph_calendar (v13), the Automation people for the "Tim" lanes from ph_team (v15). Read-only for viewers; planners edit and save (ph_plan_apply, v13).
+// Supports both Automation and Process (100% Weave-native + MS Project XML, schema v33).
 import { useCallback, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { Gate, Nav, type PhAccess } from '@/components/proyek/Shell';
+import { Gate, Nav, useDivision, type PhAccess } from '@/components/proyek/Shell';
+import { PH_DISCIPLINES, type PhDiscipline } from '@/lib/projectHours/discipline';
 import { fmtDate, type PhData } from '@/lib/projectHours/explorer';
 import { planCoverage, type PlanGet, type TeamMember } from '@/lib/projectHours/rencana';
 
@@ -20,6 +21,7 @@ export default function RencanaPage() {
 }
 
 function Rencana({ access, name }: { access: PhAccess; name: string }) {
+  const [division, setDivision] = useDivision(access);
   const [data, setData] = useState<PhData | null>(null);
   const [plans, setPlans] = useState<Record<string, PlanGet | undefined>>({});
   const [error, setError] = useState<string | null>(null);
@@ -27,42 +29,55 @@ function Rencana({ access, name }: { access: PhAccess; name: string }) {
   const [holidays, setHolidays] = useState<string[]>([]);
   const [holidayNames, setHolidayNames] = useState<Record<string, string>>({});
   const [team, setTeam] = useState<TeamMember[] | null>(null);
+  const [creating, setCreating] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (div: PhDiscipline = division) => {
     setError(null);
-    const { data: d, error: e } = await supabase.rpc('ph_explorer', { p: {} });
+    const { data: d, error: e } = await supabase.rpc('ph_explorer', {
+      p: div === 'electrical_automation' ? {} : { discipline: div },
+    });
     if (e) return setError(e.message);
     const ph = d as PhData;
     const ids = [...new Set(ph.projects.map(p => p.project_id).filter((x): x is string => !!x))];
-    const got = await Promise.all(ids.map(id => supabase.rpc('ph_plan_get', { p_project: id })));
+    const planArgs = (id: string) => (div === 'electrical_automation' ? { p_project: id } : { p_project: id, p_discipline: div });
+    const got = await Promise.all(ids.map(id => supabase.rpc('ph_plan_get', planArgs(id))));
     const map: Record<string, PlanGet | undefined> = {};
     let failed: string | null = null;
     got.forEach((r, i) => { if (r.error) failed = r.error.message; else map[ids[i]] = r.data as PlanGet; });
-    setPlanNote(failed ? (/ph_plan_get|function|schema cache/i.test(failed) ? 'Plan Weave belum terpasang di database (schema v12); yang tampil adalah tanggal MS Project.' : failed) : null);
-    // Public holidays for the chart's calendar (ph_calendar, v13); without v13 the chart simply has none.
+    setPlanNote(failed ? (/ph_plan_get|function|schema cache/i.test(failed) ? 'Plan Weave belum terpasang di database (schema v12 / v33); yang tampil adalah tanggal MS Project.' : failed) : null);
     const from = `${Number(ph.ref_date.slice(0, 4)) - 2}-01-01`, to = `${Number(ph.ref_date.slice(0, 4)) + 3}-12-31`;
     const cal = await supabase.rpc('ph_calendar', { p_from: from, p_to: to });
     const hol = cal.error ? [] : ((cal.data as { holidays: { day: string; name?: string }[] }).holidays ?? []);
     setHolidays(hol.map(h => h.day));
     setHolidayNames(Object.fromEntries(hol.map(h => [h.day, h.name ?? 'hari libur'])));
-    // Without v15 there is no team list: the "Tim" lanes then only show who logged hours, and no PIC can be planned.
-    const tm = await supabase.rpc('ph_team');
+    const tm = await supabase.rpc('ph_team', div === 'electrical_automation' ? {} : { p_discipline: div });
     setTeam(tm.error ? null : (tm.data as TeamMember[]));
     setPlans(map);
     setData(ph);
-  }, []);
-  useEffect(() => { load(); }, [load]);
+  }, [division]);
+  useEffect(() => { setData(null); setPlans({}); load(division); }, [division, load]);
+
+  async function createPlan(projectId: string) {
+    setCreating(projectId);
+    setError(null);
+    const { error: e } = await supabase.rpc('ph_plan_create', { p_project: projectId, p_discipline: division });
+    setCreating(null);
+    if (e) return setError(e.message);
+    await load(division);
+  }
 
   const cov = data ? planCoverage(data.projects, plans) : null;
+  const unplanList = data ? data.projects.filter(p => p.project_id && !plans[p.project_id]?.plan) : [];
+  const divLabel = PH_DISCIPLINES[division].shortLabel;
   return (
     <div className="ph-wrap ph-wrap-full">
-      <Nav tab="rencana" name={name} access={access} />
+      <Nav tab="rencana" name={name} access={access} division={division} onDivision={setDivision} />
       <header className="ph-head">
         <div>
-          <h1 className="ph-title">Rencana</h1>
+          <h1 className="ph-title">Rencana · {divLabel}</h1>
           <p className="ph-sub">
-            Semua proyek aktif dalam satu Gantt
-            {data?.upload && <> · per {fmtDate(data.ref_date, 'long')} · MS Project {fmtDate(data.upload.mpp_export_date)}</>}
+            Semua proyek aktif {divLabel} dalam satu Gantt
+            {data?.upload && <> · per {fmtDate(data.ref_date, 'long')}{data.upload.mpp_export_date ? ` · MS Project ${fmtDate(data.upload.mpp_export_date)}` : ' · Weave Native'}</>}
           </p>
         </div>
       </header>
@@ -74,11 +89,23 @@ function Rencana({ access, name }: { access: PhAccess; name: string }) {
       {data?.upload && cov && (
         <>
           <p className="ph-muted" style={{ margin: '0 0 12px' }}>
-            {cov.withPlan} proyek memakai plan Weave, {cov.mppOnly} memakai tanggal MS Project dari upload terakhir
+            {cov.withPlan} proyek memakai plan Weave{cov.mppOnly > 0 ? `, ${cov.mppOnly} belum punya plan ${divLabel}` : ''}
             {cov.notLinked > 0 && <> ({cov.notLinked} belum ditautkan ke proyek Weave di halaman Upload)</>}.
             {access.can_plan ? ' Sebagai planner Anda bisa menggeser bar, menarik link dan mengatur constraint; tipe berikutnya ikut bergeser, lalu Simpan.' : ''}
           </p>
-          <RencanaGantt data={data} plans={plans} canPlan={!!access.can_plan} holidays={holidays} holidayNames={holidayNames} team={team} onSaved={load} />
+          {access.can_plan && division === 'process' && unplanList.length > 0 && (
+            <div className="ph-note" style={{ marginBottom: 12, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <span>Belum punya plan Process (8 tahap):</span>
+              {unplanList.map(p => (
+                <button key={p.project_id} type="button" className="ph-btn ph-btn-sm ph-btn-primary"
+                  disabled={creating != null} onClick={() => createPlan(p.project_id!)}>
+                  <Plus size={13} />{creating === p.project_id ? 'Membuat…' : `Buat plan ${p.name}`}
+                </button>
+              ))}
+            </div>
+          )}
+          <RencanaGantt key={division} data={data} plans={plans} canPlan={!!access.can_plan}
+            holidays={holidays} holidayNames={holidayNames} team={team} division={division} onSaved={() => load(division)} />
         </>
       )}
     </div>

@@ -11,11 +11,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowRight, FileUp, GitPullRequestArrow, Plus, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { PH_DISCIPLINES, type PhDiscipline } from '@/lib/projectHours/discipline';
 import { fmtDate, fmtNum } from '@/lib/projectHours/explorer';
-import { mapTypes, readMsProject, WEAVE_TYPES, type MsFile, type MsMapping, type Person } from '@/lib/projectHours/msproject';
+import { mapTypes, readMsProject, typesForDiscipline, type MsFile, type MsMapping, type Person } from '@/lib/projectHours/msproject';
 import { writeMsProject, type WriteChange } from '@/lib/projectHours/msprojectWrite';
 import { detectSkidSplits, differs, fileParts, matchProjects, outName, weaveTypes, type MppMap, type PlanGetLite, type SkidSplitSuggestion, type WeaveProject } from '@/lib/projectHours/mppSync';
-import { TYPE_SHORT } from '@/lib/projectHours/project';
 
 type Row = { key: number; root: number | null; projectId: string; picks: Record<number, number[]>; how: string | null };
 type Plan = PlanGetLite & { plan: { version: number } | null };
@@ -23,7 +23,9 @@ const range = (a: string | null, b: string | null) => (a || b ? `${a ? fmtDate(a
 const HOW: Record<string, string> = { text1: 'Weave Tipe', name: 'nama', template: 'tebakan', pick: 'dipilih' };
 const ROOT_HOW: Record<string, string> = { kode: 'nomor proyek', diingat: 'diingat Weave', nama: 'mirip nama' };
 
-export default function MppSync({ canPlan }: { canPlan: boolean }) {
+export default function MppSync({ canPlan, division = 'electrical_automation' }: { canPlan: boolean; division?: PhDiscipline }) {
+  const divMeta = PH_DISCIPLINES[division];
+  const divParam = division === 'electrical_automation' ? {} : { p_discipline: division };
   const [projects, setProjects] = useState<WeaveProject[]>([]);
   const [team, setTeam] = useState<Person[]>([]);
   const [maps, setMaps] = useState<MppMap[]>([]);
@@ -52,9 +54,10 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
 
   useEffect(() => {
     void loadProjects();
-    supabase.rpc('ph_team').then(({ data }) => { if (Array.isArray(data)) setTeam(data as Person[]); });
-    supabase.rpc('ph_mpp_maps').then(({ data, error }) => { if (!error && Array.isArray(data)) setMaps(data as MppMap[]); });
-  }, [loadProjects]);
+    supabase.rpc('ph_team', divParam).then(({ data }) => { if (Array.isArray(data)) setTeam(data as Person[]); });
+    supabase.rpc('ph_mpp_maps', divParam).then(({ data, error }) => { if (!error && Array.isArray(data)) setMaps(data as MppMap[]); });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadProjects, division]);
 
   // the file: read it, match its parts to Weave projects, take the picks Weave remembered
   const onFile = async (f: File | undefined) => {
@@ -76,16 +79,17 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
 
   // Weave's plan of every chosen project
   const loadPlans = useCallback(async (ids: string[]) => {
-    const got = await Promise.all(ids.map(id => supabase.rpc('ph_plan_get', { p_project: id })));
+    const got = await Promise.all(ids.map(id => supabase.rpc('ph_plan_get', { p_project: id, ...divParam })));
     setPlans(p => ({ ...p, ...Object.fromEntries(ids.map((id, i) => [id, got[i].error ? null : got[i].data as Plan])) }));
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [division]);
   useEffect(() => {
     const ids = [...new Set(rows.map(r => r.projectId).filter(Boolean))].filter(id => !(id in plans));
     if (ids.length) loadPlans(ids);
   }, [rows, plans, loadPlans]);
 
   const nameOf = useMemo(() => new Map(team.map(p => [p.id, p.name])), [team]);
-  const mappings = useMemo(() => new Map(rows.map(r => [r.key, file && r.root != null ? mapTypes(file.ms, r.root, team, r.picks) : null])), [rows, file, team]);
+  const mappings = useMemo(() => new Map(rows.map(r => [r.key, file && r.root != null ? mapTypes(file.ms, r.root, team, r.picks, division) : null])), [rows, file, team, division]);
   const parts = useMemo(() => (file ? fileParts(file.ms) : []), [file]);
   const skidSuggestions = useMemo(() => (file ? detectSkidSplits(file.ms, projects) : []), [file, projects]);
   const setRow = (key: number, patch: Partial<Row>) => setRows(rs => rs.map(r => (r.key === key ? { ...r, ...patch } : r)));
@@ -112,7 +116,7 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
       created.push(`${sk.code} · ${sk.name}`);
     }
     const fresh = await loadProjects();
-    const { data: freshMaps } = await supabase.rpc('ph_mpp_maps');
+    const { data: freshMaps } = await supabase.rpc('ph_mpp_maps', divParam);
     const nextMaps = Array.isArray(freshMaps) ? freshMaps as MppMap[] : maps;
     if (Array.isArray(freshMaps)) setMaps(nextMaps);
     const matched = matchProjects(file.ms, fresh, nextMaps);
@@ -134,7 +138,7 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
     const res = writeMsProject(file.xml, file.ms, ready.map(r => {
       const m = mappings.get(r.key)!, p = projects.find(x => x.id === r.projectId)!;
       return { label: p.name, root: r.root!, tasksBySlot: Object.fromEntries(m.types.map(t => [t.slot, t.tasks])), weave: weaveTypes(plans[r.projectId]!, team) };
-    }), { ...opt, wpw: 5, holidays: new Set(), automation: team.flatMap(t => [t.name, t.full_name]) });
+    }), { ...opt, wpw: 5, holidays: new Set(), automation: team.flatMap(t => [t.name, t.full_name]), discipline: division });
     const name = outName(file.ms.fileName, new Date().toISOString().slice(0, 10));
     const url = URL.createObjectURL(new Blob([res.xml], { type: 'application/xml' }));
     const a = document.createElement('a'); a.href = url; a.download = name; a.click();
@@ -147,9 +151,9 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
   async function remember(list: Row[]) {
     for (const r of list) {
       const rootName = file?.ms.tasks.find(t => t.uid === r.root)?.name ?? '';
-      await supabase.rpc('ph_mpp_map_set', { p_project: r.projectId, p_root_name: rootName, p_picks: r.picks });
+      await supabase.rpc('ph_mpp_map_set', { p_project: r.projectId, p_root_name: rootName, p_picks: r.picks, ...divParam });
     }
-    const { data } = await supabase.rpc('ph_mpp_maps');
+    const { data } = await supabase.rpc('ph_mpp_maps', divParam);
     if (Array.isArray(data)) setMaps(data as MppMap[]);
   }
 
@@ -161,8 +165,8 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
       .map(t => ({ slot: t.slot, pct: Math.round(t.percent! * 10) / 1000, actual_start: t.actualStart, actual_finish: t.actualFinish, tasks: t.tasks.length }));
     if (!types.length) return 'Tidak ada progress di file untuk proyek ini.';
     const { error } = await supabase.rpc('ph_mpp_status_set', { p_project: r.projectId, p_status_date: file.ms.statusDate ?? new Date().toISOString().slice(0, 10),
-      p_types: types, p_file_name: file.ms.fileName });
-    return error ? (/ph_mpp_status_set|schema cache|does not exist/i.test(error.message) ? 'Progress belum bisa disimpan: jalankan migrasi v28 dulu.' : error.message) : null;
+      p_types: types, p_file_name: file.ms.fileName, ...divParam });
+    return error ? (/ph_mpp_status_set|schema cache|does not exist/i.test(error.message) ? 'Progress belum bisa disimpan: jalankan migrasi v28/v33 dulu.' : error.message) : null;
   }
   async function statusOnly(r: Row) {
     setBusy(true); setMsg(null);
@@ -182,14 +186,14 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
       types: m.types.filter(t => t.tasks.length).map(t => ({ slot: t.slot, start: t.start, finish: t.finish, hours: t.hours, people: t.people,
         tasks: t.tasks.map(uid => ({ uid, name: file.ms.tasks.find(x => x.uid === uid)?.name ?? '' })) })),
       links: m.links, baseline: m.baseline,
-    } });
+    }, ...divParam });
     if (error) { setBusy(false); setMsg({ kind: 'error', text: error.message }); return; }
     const res = data as { outcome: string; import_id: number };
     const slots = take[r.projectId] ?? [];
-    let text = res.outcome === 'seeded' ? 'Plan Weave dibuat dari file ini; baseline R0 tersimpan.' : 'File disimpan sebagai usulan.';
+    let text = res.outcome === 'seeded' ? `Plan Weave (${divMeta.shortLabel}) dibuat dari file ini; baseline R0 tersimpan.` : 'File disimpan sebagai usulan.';
     if (res.outcome === 'proposal' && slots.length) {
       const pg = plans[r.projectId];
-      const { error: e2 } = await supabase.rpc('ph_mpp_sync', { p_project: r.projectId, p_version: pg?.plan?.version, p_import: res.import_id, p_slots: slots });
+      const { error: e2 } = await supabase.rpc('ph_mpp_sync', { p_project: r.projectId, p_version: pg?.plan?.version, p_import: res.import_id, p_slots: slots, ...divParam });
       text = e2 ? `Usulan tersimpan, tapi mengambil tipe gagal: ${e2.message}` : `${slots.length} tipe diambil dari MS Project; baseline baru tersimpan.`;
     }
     if (canPlan) await remember([r]);
@@ -197,7 +201,7 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
     if (!st) text += ' Progress MS Project tersimpan sebagai status minggu ini.';
     else if (!/Tidak ada progress/.test(st)) text += ` (Progress tidak tersimpan: ${st})`;
     setTake(t => ({ ...t, [r.projectId]: [] }));
-    const fresh = await supabase.rpc('ph_plan_get', { p_project: r.projectId });
+    const fresh = await supabase.rpc('ph_plan_get', { p_project: r.projectId, ...divParam });
     setPlans(p => ({ ...p, [r.projectId]: fresh.error ? null : fresh.data as Plan }));
     setBusy(false);
     setMsg({ kind: 'ok', text: `${projects.find(x => x.id === r.projectId)?.name}: ${text}` });
@@ -208,8 +212,8 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
   return (
     <div className="ph-sync">
       <header className="ph-sync-head">
-        <h1 className="ph-title">MS Project</h1>
-        <p className="ph-muted">Satu file dari MS Project, dua arah: ambil rencananya ke Weave, atau kirim rencana Weave balik ke file itu supaya terlihat di MS Project.</p>
+        <h1 className="ph-title">MS Project · {divMeta.shortLabel}</h1>
+        <p className="ph-muted">Satu file dari MS Project, dua arah untuk divisi <b>{divMeta.label}</b>: ambil rencananya ke Weave, atau kirim rencana Weave balik ke file itu supaya terlihat di MS Project.</p>
       </header>
 
       <section className="ph-card ph-sync-step">
@@ -253,7 +257,7 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
             </div>
           ))}
           {rows.map(r => <ProjectBlock key={r.key} r={r} file={file.ms} parts={parts} projects={projects} plan={plans[r.projectId]} mapping={mappings.get(r.key) ?? null}
-            team={team} nameOf={nameOf} canPlan={canPlan} dir={dir} take={take[r.projectId] ?? []}
+            team={team} nameOf={nameOf} canPlan={canPlan} dir={dir} take={take[r.projectId] ?? []} division={division}
             setTake={s => setTake(t => ({ ...t, [r.projectId]: s }))} setRow={p => setRow(r.key, p)} onRemove={() => setRows(rs => rs.filter(x => x.key !== r.key))}
             onImport={() => importRow(r)} onStatus={() => statusOnly(r)} statusDate={file.ms.statusDate} busy={busy} />)}
           <button className="ph-chip" onClick={() => setRows(rs => [...rs, { key: Math.max(0, ...rs.map(x => x.key)) + 1, root: null, projectId: '', picks: {}, how: null }])}>
@@ -294,11 +298,13 @@ export default function MppSync({ canPlan }: { canPlan: boolean }) {
   );
 }
 
-function ProjectBlock({ r, file, parts, projects, plan, mapping, team, nameOf, canPlan, dir, take, setTake, setRow, onRemove, onImport, onStatus, statusDate, busy }: {
+function ProjectBlock({ r, file, parts, projects, plan, mapping, team, nameOf, canPlan, dir, take, division, setTake, setRow, onRemove, onImport, onStatus, statusDate, busy }: {
   r: Row; file: MsFile; parts: ReturnType<typeof fileParts>; projects: WeaveProject[]; plan: Plan | null | undefined; mapping: MsMapping | null;
-  team: Person[]; nameOf: Map<string, string>; canPlan: boolean; dir: 'mpp' | 'weave'; take: number[]; setTake: (s: number[]) => void;
+  team: Person[]; nameOf: Map<string, string>; canPlan: boolean; dir: 'mpp' | 'weave'; take: number[]; division: PhDiscipline; setTake: (s: number[]) => void;
   setRow: (p: Partial<Row>) => void; onRemove: () => void; onImport: () => void; onStatus: () => void; statusDate: string | null; busy: boolean;
 }) {
+  const typeNames = typesForDiscipline(division);
+  const typeShort = PH_DISCIPLINES[division].shortTypes;
   const weave = plan ? weaveTypes(plan, team) : [];
   const project = projects.find(p => p.id === r.projectId);
   const under = useMemo(() => {
@@ -337,16 +343,16 @@ function ProjectBlock({ r, file, parts, projects, plan, mapping, team, nameOf, c
               return (
                 <tr key={t.slot} className={t.tasks.length ? undefined : 'ph-mpp-missing'}>
                   {dir === 'weave' && canPlan && plan?.plan && <td>{t.tasks.length > 0 && d.length > 0 &&
-                    <input type="checkbox" aria-label={`Ambil ${WEAVE_TYPES[t.slot - 1]} dari MS Project`} checked={take.includes(t.slot)}
+                    <input type="checkbox" aria-label={`Ambil ${typeNames[t.slot - 1]} dari MS Project`} checked={take.includes(t.slot)}
                       onChange={e => setTake(e.target.checked ? [...take, t.slot] : take.filter(x => x !== t.slot))} />}</td>}
-                  <td><b>{t.slot}. {TYPE_SHORT[t.slot - 1]}</b></td>
+                  <td><b>{t.slot}. {typeShort[t.slot - 1]}</b></td>
                   <td>
                     {t.tasks.length ? <>{t.fileNames.join(' + ')} {t.how && <span className={`ph-sync-how-tag ${t.how}`}>{HOW[t.how]}</span>}
                       {t.shared.length > 0 && <span className="ph-muted"> (bersama tipe {t.shared.join(', ')})</span>}
                       <div className="ph-muted">{range(t.start, t.finish)} · {fmtNum(t.hours)} j{t.people.length ? ` · ${t.people.map(id => nameOf.get(id) ?? '?').join(', ')}` : ''}{t.percent != null ? ` · ${fmtNum(t.percent)}% selesai` : ''}</div></>
                       : <span className="ph-muted">tidak ditemukan</span>}
                     {canPlan && editing !== t.slot && <button className="ph-sync-edit" onClick={() => setEditing(t.slot)}>{t.tasks.length ? 'ubah' : 'pilih task'}</button>}
-                    {canPlan && editing === t.slot && <select className="ph-sync-pick" aria-label={`Task MS Project untuk ${WEAVE_TYPES[t.slot - 1]}`} value="" autoFocus
+                    {canPlan && editing === t.slot && <select className="ph-sync-pick" aria-label={`Task MS Project untuk ${typeNames[t.slot - 1]}`} value="" autoFocus
                       onBlur={() => setEditing(null)}
                       onChange={e => { const v = e.target.value; setEditing(null);
                         // "add": one type can be several tasks (Montreal's two skids in one Weave project, 9 Dec)

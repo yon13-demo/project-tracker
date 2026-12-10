@@ -12,6 +12,8 @@ export type PhTypeRow = {
   actual_start: string | null; actual_finish: string | null; status_start: string; status_finish: string; remark?: string | null;
   // v28: the weekly meeting's status from MS Project (mpp_pct is then that %, 0..1; without a date it is the workbook's)
   mpp_pct_date?: string | null; mpp_pct_prev?: number | null; mpp_actual_start?: string | null; mpp_actual_finish?: string | null;
+  // v33: leaf sub-task counts under a standard stage (e.g. Montreal Process P&ID 5/5)
+  sub_total?: number; sub_done?: number;
 };
 
 export type PhProject = {
@@ -45,9 +47,10 @@ export type PhPortfolio = {
 };
 
 export type PhData = {
+  discipline?: { key: 'electrical_automation' | 'process'; label: string; short_label: string; task_names?: string[]; short_names?: string[] };
   generated_at: string; today: string; ref_date: string;
   upload: null | { id: number; uploaded_at: string; mpp_export_date: string | null; file_modified_at: string | null;
-    file_name?: string; uploaded_by?: string | null; check_ok?: boolean; counts?: Record<string, number> };
+    file_name?: string; uploaded_by?: string | null; check_ok?: boolean; counts?: Record<string, number>; native?: boolean };
   settings: null | { hours_per_day: number; warn_pct: number; crit_pct: number; workdays_per_week: number; index_ok: number;
     index_warn: number; index_min_used: number; overrun_pct: number; manual_ref_date: string | null };
   portfolio: PhPortfolio | null;

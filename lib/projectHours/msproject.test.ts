@@ -225,3 +225,53 @@ describe('progressOf and the status date: the weekly meeting in the file (v28)',
     expect(x('')).toBeNull();
   });
 });
+
+describe('Process division XML mapping (v33 — Option B 8 stages)', () => {
+  const tk = (o: Record<string, string | number>) =>
+    `<Task>${Object.entries(o).map(([k, v]) => k === 'Text2'
+      ? `<ExtendedAttribute><FieldID>188743732</FieldID><Value>${v}</Value></ExtendedAttribute>`
+      : `<${k}>${v}</${k}>`).join('')}</Task>`;
+
+  const PROC_XML = `<Project xmlns="http://schemas.microsoft.com/project"><Tasks>
+${tk({ UID: 1, Name: '2260301_LOreal Montreal', OutlineLevel: 1, Summary: 1 })}
+${tk({ UID: 2, Name: 'Process Engineering', OutlineLevel: 2, Summary: 1 })}
+${tk({ UID: 3, Name: 'P&ID', OutlineLevel: 3, Start: '2026-08-03T08:00:00', Finish: '2026-08-14T17:00:00', PercentComplete: 100 })}
+${tk({ UID: 4, Name: 'Process Description', OutlineLevel: 3, Start: '2026-08-17T08:00:00', Finish: '2026-08-21T17:00:00', PercentComplete: 50 })}
+${tk({ UID: 5, Name: 'Item List', OutlineLevel: 3, Start: '2026-08-24T08:00:00', Finish: '2026-08-28T17:00:00' })}
+${tk({ UID: 6, Name: 'Calculation', OutlineLevel: 3, Start: '2026-09-01T08:00:00', Finish: '2026-09-04T17:00:00' })}
+${tk({ UID: 7, Name: 'Item Specification', OutlineLevel: 3, Start: '2026-09-07T08:00:00', Finish: '2026-09-11T17:00:00' })}
+${tk({ UID: 8, Name: 'Automation Engineering', OutlineLevel: 2, Summary: 1 })}
+${tk({ UID: 9, Name: 'Item List', OutlineLevel: 3, Start: '2026-10-01T08:00:00', Finish: '2026-10-05T17:00:00' })}
+${tk({ UID: 10, Name: 'PID Approval', OutlineLevel: 2, Start: '2026-09-14T08:00:00', Finish: '2026-09-18T17:00:00' })}
+${tk({ UID: 11, Name: 'Process Component', OutlineLevel: 2, Start: '2026-09-21T08:00:00', Finish: '2026-10-02T17:00:00' })}
+${tk({ UID: 12, Name: 'Commissioning & CIP Validation', OutlineLevel: 2, Start: '2026-11-02T08:00:00', Finish: '2026-11-13T17:00:00' })}
+</Tasks></Project>`;
+
+  it('maps all 8 Process Option B stages and ignores Automation Item List', () => {
+    const f = readMsProject(PROC_XML, 'proc.xml');
+    const m = mapTypes(f, 1, [], undefined, 'process');
+    expect(m.missing).toEqual([]);
+    expect(slot(m.types, 1).tasks).toEqual([3]);          // P&ID
+    expect(slot(m.types, 2).tasks).toEqual([4]);          // Process Description
+    expect(slot(m.types, 3).tasks).toEqual([5]);          // Process Item List ONLY (not UID 9 under Automation!)
+    expect(slot(m.types, 4).tasks).toEqual([6]);          // Calculation
+    expect(slot(m.types, 5).tasks).toEqual([7]);          // Item Specification
+    expect(slot(m.types, 6).tasks).toEqual([10]);         // P&ID Approval
+    expect(slot(m.types, 7).tasks).toEqual([11]);         // Procurement Technical Support
+    expect(slot(m.types, 8).tasks).toEqual([12]);         // Commissioning & Validation
+    expect(slot(m.types, 1).percent).toBe(100);
+    expect(slot(m.types, 2).percent).toBe(50);
+  });
+
+  it('prefers explicit Text2 ("Weave Process") tag over name matching', () => {
+    const xml = `<Project xmlns="http://schemas.microsoft.com/project"><Tasks>
+${tk({ UID: 1, Name: '2260301_Project', OutlineLevel: 1, Summary: 1 })}
+${tk({ UID: 2, Name: 'Custom Hydraulic Study', OutlineLevel: 2, Text2: '4', Start: '2026-09-01T08:00:00', Finish: '2026-09-04T17:00:00' })}
+</Tasks></Project>`;
+    const f = readMsProject(xml, 'tag.xml');
+    expect(f.tasks.find(t => t.uid === 2)?.text2).toBe('4');
+    const m = mapTypes(f, 1, [], undefined, 'process');
+    expect(slot(m.types, 4).tasks).toEqual([2]);
+    expect(slot(m.types, 4).how).toBe('text1');
+  });
+});

@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Flag, Maximize2, Redo2, RotateCcw, Save, Search, Undo2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { type PhDiscipline } from '@/lib/projectHours/discipline';
 import { addDays, fmtDate, type PhData } from '@/lib/projectHours/explorer';
 import { buildGantt, isoDay, lastDay, planDiff, taskDisplayLabel, workdaysBetween, type GanttLink, type GanttRow, type PlanGet, type TeamMember } from '@/lib/projectHours/rencana';
 import { deadlineStatus, fitLevel, shownIds } from '@/lib/projectHours/rencanaView';
@@ -38,10 +39,11 @@ type Props = {
   holidays: string[];
   holidayNames?: Record<string, string>;
   team: TeamMember[] | null;
+  division?: PhDiscipline;
   onSaved: () => Promise<void>;
 };
 
-export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNames, team, onSaved }: Props) {
+export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNames, team, division = 'electrical_automation', onSaved }: Props) {
   const ganttRef = useRef<CustomGanttHandle>(null);
 
   const [zoom, setZoom] = useState<ZoomLevel>('minggu');
@@ -449,10 +451,12 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
     const done: string[] = [], failed: string[] = [];
     for (const pc of pending) {
       const version = plans[pc.project_id]?.plan?.version;
-      const { error } = await supabase.rpc('ph_plan_apply', {
+      const args: Record<string, unknown> = {
         p_project: pc.project_id, p_version: version,
         p_changes: { tasks: pc.tasks, links: pc.links },
-      });
+      };
+      if (division !== 'electrical_automation') args.p_discipline = division;
+      const { error } = await supabase.rpc('ph_plan_apply', args);
       if (error) failed.push(`${pc.project}: ${error.message}`); else done.push(pc.project);
     }
     await onSaved();
@@ -463,10 +467,11 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
   async function call(fn: 'ph_plan_undo' | 'ph_plan_baseline_take' | 'ph_demo_reset', okText: string) {
     if (!onlyProject?.project_id || !onlyPlan?.plan) return;
     setBusy(true); setMsg(null);
-    const { error } = await supabase.rpc(
-      fn,
-      fn === 'ph_demo_reset' ? { p_project: onlyProject.project_id } : { p_project: onlyProject.project_id, p_version: onlyPlan.plan.version },
-    );
+    const args: Record<string, unknown> = fn === 'ph_demo_reset'
+      ? { p_project: onlyProject.project_id }
+      : { p_project: onlyProject.project_id, p_version: onlyPlan.plan.version };
+    if (fn !== 'ph_demo_reset' && division !== 'electrical_automation') args.p_discipline = division;
+    const { error } = await supabase.rpc(fn, args);
     await onSaved();
     setBusy(false);
     setMsg(error ? { kind: 'error', text: error.message } : { kind: 'ok', text: okText });
@@ -602,7 +607,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
       {msg && <div className={`ph-note ${msg.kind === 'error' ? 'error' : ''}`} role={msg.kind === 'error' ? 'alert' : 'status'}>{msg.text}</div>}
 
       {/* Alternate views: Ketersediaan & PERT */}
-      {pane === 'avail' && <Availability members={members} colorOf={colorOf} loads={loads} hpd={hpd} wpw={wpw} holidays={holidaySet} today={today} labelOf={labelOf} />}
+      {pane === 'avail' && <Availability members={members} colorOf={colorOf} loads={loads} hpd={hpd} wpw={wpw} holidays={holidaySet} today={today} labelOf={labelOf} division={division} />}
       {pane === 'pert' && (only == null ? <p className="ph-note">Pilih satu proyek untuk melihat PERT-nya.</p> : (
         <Pert projectName={onlyProject?.name ?? ''} wpw={wpw} holidays={holidaySet}
           nodes={tasks.filter(t => t.type === 'task' && !t.unscheduled && t.start_date && t.end_date).map(t => ({
@@ -702,7 +707,7 @@ export default function RencanaGantt({ data, plans, canPlan, holidays, holidayNa
 
       {/* Optional S-Curve */}
       {pane === 'gantt' && curveOn && onlyProject?.project_id && (
-        <SCurve projectId={onlyProject.project_id} projectName={onlyProject.name} wpw={wpw} holidays={holidaySet} today={today}
+        <SCurve projectId={onlyProject.project_id} projectName={onlyProject.name} wpw={wpw} holidays={holidaySet} today={today} division={division}
           items={tasks.filter(t => t.type === 'task' && !t.unscheduled && t.start_date && t.end_date)
             .map(t => ({ start: isoDay(t.start_date)!, finish: lastDay(t.end_date)!, alloc: Number(t.alloc) || 0, segments: t.segments }))} />
       )}

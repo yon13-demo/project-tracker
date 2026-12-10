@@ -8,8 +8,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileUp, GitPullRequestArrow } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { fmtDate, fmtNum } from '@/lib/projectHours/explorer';
-import { compareWithPlan, findRoots, mapTypes, readMsProject, WEAVE_TYPES, type MsFile, type MsTypeRow, type Person } from '@/lib/projectHours/msproject';
-import { TYPE_SHORT, typeRows, type PpData } from '@/lib/projectHours/project';
+import { compareWithPlan, findRoots, mapTypes, readMsProject, typesForDiscipline, type MsFile, type MsTypeRow, type Person } from '@/lib/projectHours/msproject';
+import { typeShortOf, typeRows, type PpData } from '@/lib/projectHours/project';
+import { PH_DISCIPLINES, type PhDiscipline } from '@/lib/projectHours/discipline';
 
 type Latest = {
   id: number; file_name: string; revision: string | null; imported_at: string; by: string | null; outcome: 'seeded' | 'proposal'; root_name: string | null;
@@ -20,7 +21,7 @@ type Latest = {
 const range = (a: string | null, b: string | null) => (a || b ? `${a ? fmtDate(a) : '…'} – ${b ? fmtDate(b) : '…'}` : '–');
 const FIELD_LABEL = { start: 'mulai', finish: 'selesai', hours: 'jam', people: 'PIC' } as const;
 
-export function MppImport({ d, canPlan, reload }: { d: PpData; canPlan: boolean; reload: () => void }) {
+export function MppImport({ d, canPlan, reload, division = 'electrical_automation' }: { d: PpData; canPlan: boolean; reload: () => void; division?: PhDiscipline }) {
   const [latest, setLatest] = useState<Latest>(null);
   const [team, setTeam] = useState<Person[]>([]);
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
@@ -29,26 +30,31 @@ export function MppImport({ d, canPlan, reload }: { d: PpData; canPlan: boolean;
   const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState<number[]>([]);
   const input = useRef<HTMLInputElement>(null);
+  const typeNames = useMemo(() => typesForDiscipline(division), [division]);
+  const divShort = PH_DISCIPLINES[division].shortLabel;
 
   const loadLatest = useCallback(async () => {
-    const { data, error } = await supabase.rpc('ph_mpp_latest', { p_code: d.project.code });
+    const args: Record<string, unknown> = { p_code: d.project.code };
+    if (division !== 'electrical_automation') args.p_discipline = division;
+    const { data, error } = await supabase.rpc('ph_mpp_latest', args);
     if (!error) setLatest(data as Latest);
     else if (!/ph_mpp_latest|schema cache|function/i.test(error.message)) setMsg({ kind: 'error', text: error.message });
-  }, [d.project.code]);
+  }, [d.project.code, division]);
   useEffect(() => { loadLatest(); }, [loadLatest]);
   useEffect(() => {
     if (!canPlan) return;
-    supabase.rpc('ph_team').then(({ data }) => { if (Array.isArray(data)) setTeam(data as Person[]); });
-  }, [canPlan]);
+    const args = division === 'electrical_automation' ? undefined : { p_discipline: division };
+    supabase.rpc('ph_team', args).then(({ data }) => { if (Array.isArray(data)) setTeam(data as Person[]); });
+  }, [canPlan, division]);
 
   const nameOf = useMemo(() => new Map(team.map(p => [p.id, p.name])), [team]);
   const plan = typeRows(d.tasks).map(t => ({ type_slot: t.type_slot, plan_start: t.plan_start, plan_finish: t.plan_finish, allocated: t.allocated, pics: t.pics }));
   const proposal = useMemo(() => {
     if (!latest || latest.outcome !== 'proposal' || !d.plan) return [];
-    const rows: MsTypeRow[] = latest.types.map(t => ({ slot: t.slot, name: WEAVE_TYPES[t.slot - 1], start: t.start, finish: t.finish, hours: Number(t.hours) || 0,
+    const rows: MsTypeRow[] = latest.types.map(t => ({ slot: t.slot, name: typeNames[t.slot - 1] ?? `Tipe ${t.slot}`, start: t.start, finish: t.finish, hours: Number(t.hours) || 0,
       people: t.people ?? [], names: [], unknown: [], tasks: t.tasks.map(x => x.uid), detail: [], fileNames: t.tasks.map(x => x.name), how: null, shared: [], percent: null, actualStart: null, actualFinish: null }));
     return compareWithPlan(rows, plan, team.length ? team : []);
-  }, [latest, d.plan, plan, team]);
+  }, [latest, d.plan, plan, team, typeNames]);
 
   const onFile = async (f: File | undefined) => {
     setMsg(null); setFile(null);
@@ -65,18 +71,20 @@ export function MppImport({ d, canPlan, reload }: { d: PpData; canPlan: boolean;
       if (input.current) input.current.value = '';
     }
   };
-  const mapping = useMemo(() => (file && root != null ? mapTypes(file, root, team) : null), [file, root, team]);
+  const mapping = useMemo(() => (file && root != null ? mapTypes(file, root, team, undefined, division) : null), [file, root, team, division]);
 
   const save = async () => {
     if (!file || !mapping) return;
     setBusy(true); setMsg(null);
     const rootTask = file.tasks.find(t => t.uid === mapping.root);
-    const { data, error } = await supabase.rpc('ph_mpp_import', { p_project: d.project.id, p: {
+    const args: Record<string, unknown> = { p_project: d.project.id, p: {
       file_name: file.fileName, revision: file.revision, saved_at: file.savedAt, root_name: rootTask?.name ?? null,
       types: mapping.types.filter(r => r.tasks.length).map(r => ({ slot: r.slot, start: r.start, finish: r.finish, hours: r.hours, people: r.people,
         tasks: r.tasks.map(uid => ({ uid, name: file.tasks.find(t => t.uid === uid)?.name ?? '' })) })),
       links: mapping.links, baseline: mapping.baseline,
-    } });
+    } };
+    if (division !== 'electrical_automation') args.p_discipline = division;
+    const { data, error } = await supabase.rpc('ph_mpp_import', args);
     setBusy(false);
     if (error) return setMsg({ kind: 'error', text: error.message });
     setFile(null);
@@ -87,7 +95,9 @@ export function MppImport({ d, canPlan, reload }: { d: PpData; canPlan: boolean;
   const sync = async () => {
     if (!latest || !d.plan || !pick.length) return;
     setBusy(true); setMsg(null);
-    const { error } = await supabase.rpc('ph_mpp_sync', { p_project: d.project.id, p_version: d.plan.version, p_import: latest.id, p_slots: pick });
+    const args: Record<string, unknown> = { p_project: d.project.id, p_version: d.plan.version, p_import: latest.id, p_slots: pick };
+    if (division !== 'electrical_automation') args.p_discipline = division;
+    const { error } = await supabase.rpc('ph_mpp_sync', args);
     setBusy(false);
     if (error) return setMsg({ kind: 'error', text: error.message });
     setPick([]);
@@ -111,7 +121,7 @@ export function MppImport({ d, canPlan, reload }: { d: PpData; canPlan: boolean;
       {msg && <div className={`ph-note ${msg.kind === 'error' ? 'error' : 'ok'}`} role={msg.kind === 'error' ? 'alert' : 'status'}>{msg.text}</div>}
 
       {file && <Preview file={file} root={root} setRoot={setRoot} mapping={mapping} code={d.project.code} hasPlan={Boolean(d.plan)} nameOf={nameOf}
-        busy={busy} onCancel={() => setFile(null)} onSave={save} />}
+        division={division} divShort={divShort} busy={busy} onCancel={() => setFile(null)} onSave={save} />}
 
       {proposal.length > 0 && (
         <div className="ph-table-wrap">
@@ -119,9 +129,9 @@ export function MppImport({ d, canPlan, reload }: { d: PpData; canPlan: boolean;
             <thead><tr>{canPlan && <th />}<th>Tipe</th><th>Plan sekarang</th><th>Di file {latest?.revision ?? ''}</th></tr></thead>
             <tbody>{proposal.map(p => (
               <tr key={p.slot}>
-                {canPlan && <td><input type="checkbox" aria-label={`Ambil ${WEAVE_TYPES[p.slot - 1]}`} checked={pick.includes(p.slot)}
+                {canPlan && <td><input type="checkbox" aria-label={`Ambil ${typeNames[p.slot - 1] ?? `Tipe ${p.slot}`}`} checked={pick.includes(p.slot)}
                   onChange={e => setPick(s => e.target.checked ? [...s, p.slot] : s.filter(x => x !== p.slot))} /></td>}
-                <td><strong>{WEAVE_TYPES[p.slot - 1]}</strong><div className="ph-muted" style={{ fontSize: 12 }}>{p.fields.map(f => FIELD_LABEL[f]).join(', ')} berbeda</div></td>
+                <td><strong>{typeNames[p.slot - 1] ?? `Tipe ${p.slot}`}</strong><div className="ph-muted" style={{ fontSize: 12 }}>{p.fields.map(f => FIELD_LABEL[f]).join(', ')} berbeda</div></td>
                 <td>{range(p.plan?.plan_start ?? null, p.plan?.plan_finish ?? null)}<div className="ph-muted" style={{ fontSize: 12 }}>{fmtNum(Number(p.plan?.allocated ?? 0))} h{p.plan?.pics.length ? `, ${p.plan.pics.join(', ')}` : ''}</div></td>
                 <td className="ph-mpp-new">{range(p.file.start, p.file.finish)}<div style={{ fontSize: 12 }}>{fmtNum(p.file.hours)} h{p.file.people.length ? `, ${p.file.people.map(id => nameOf.get(id) ?? '?').join(', ')}` : ''}</div></td>
               </tr>
@@ -137,9 +147,9 @@ export function MppImport({ d, canPlan, reload }: { d: PpData; canPlan: boolean;
   );
 }
 
-function Preview({ file, root, setRoot, mapping, code, hasPlan, nameOf, busy, onCancel, onSave }: {
+function Preview({ file, root, setRoot, mapping, code, hasPlan, nameOf, division, divShort, busy, onCancel, onSave }: {
   file: MsFile; root: number | null; setRoot: (u: number | null) => void; mapping: ReturnType<typeof mapTypes> | null; code: string; hasPlan: boolean;
-  nameOf: Map<string, string>; busy: boolean; onCancel: () => void; onSave: () => void;
+  nameOf: Map<string, string>; division: PhDiscipline; divShort: string; busy: boolean; onCancel: () => void; onSave: () => void;
 }) {
   const roots = findRoots(file, code);
   return (
@@ -162,7 +172,7 @@ function Preview({ file, root, setRoot, mapping, code, hasPlan, nameOf, busy, on
               <thead><tr><th>Tipe</th><th>Tugas di file</th><th>Tanggal</th><th className="r">Jam</th><th>PIC</th></tr></thead>
               <tbody>{mapping.types.map(r => (
                 <tr key={r.slot} className={r.tasks.length ? undefined : 'ph-mpp-missing'}>
-                  <td>{r.slot}. {TYPE_SHORT[r.slot - 1]}</td>
+                  <td>{r.slot}. {typeShortOf(r.slot, division)}</td>
                   <td>{r.tasks.length ? r.fileNames.join(' + ') : <span className="ph-muted">tidak ada di file</span>}{r.detail.length > 0 && <span className="ph-muted"> (+{r.detail.length} sub-tugas)</span>}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{range(r.start, r.finish)}</td>
                   <td className="r">{r.tasks.length ? fmtNum(r.hours) : ''}{r.tasks.length > 0 && !r.hours && <div className="bad" style={{ fontSize: 12 }}>Work 0 h</div>}</td>
@@ -173,8 +183,8 @@ function Preview({ file, root, setRoot, mapping, code, hasPlan, nameOf, busy, on
           </div>
           <ul className="ph-mpp-facts ph-muted">
             <li>{mapping.links.length} link antar tipe{mapping.baseline ? `, baseline 0 untuk ${mapping.baseline.length} tipe` : ', tanpa baseline di file'}.</li>
-            {mapping.missing.length > 0 && <li>Tidak ada di file: {mapping.missing.map(s => TYPE_SHORT[s - 1]).join(', ')}{hasPlan ? ' (plan untuk tipe itu tidak berubah)' : ' (masuk plan tanpa tanggal)'}.</li>}
-            {mapping.unknown.length > 0 && <li>Nama resource yang bukan orang Automation di Weave tidak dipakai sebagai PIC: {mapping.unknown.join(', ')}.</li>}
+            {mapping.missing.length > 0 && <li>Tidak ada di file: {mapping.missing.map(s => typeShortOf(s, division)).join(', ')}{hasPlan ? ' (plan untuk tipe itu tidak berubah)' : ' (masuk plan tanpa tanggal)'}.</li>}
+            {mapping.unknown.length > 0 && <li>Nama resource yang bukan orang {divShort} di Weave tidak dipakai sebagai PIC: {mapping.unknown.join(', ')}.</li>}
           </ul>
           <div className={`ph-note ${hasPlan ? '' : 'ok'}`}>{hasPlan
             ? 'Proyek ini sudah punya plan di Weave. File disimpan sebagai usulan; plan berubah hanya untuk tipe yang Anda ambil.'

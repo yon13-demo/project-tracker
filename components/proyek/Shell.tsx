@@ -7,9 +7,13 @@ import Image from 'next/image';
 import { LogOut, Moon, Sun, Upload } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { initials } from '@/lib/projectHours/explorer';
+import {
+  PH_DISCIPLINES, PH_DISCIPLINE_LIST, normDiscipline, readStoredDiscipline, withDivisionParam, writeStoredDiscipline,
+  type PhDiscipline,
+} from '@/lib/projectHours/discipline';
 
-// can_plan: since schema v12 (absent = false).
-export type PhAccess = { badge_known: boolean; can_upload: boolean; can_view: boolean; can_plan?: boolean; is_admin: boolean };
+// can_plan: since schema v12 (absent = false); disciplines: since schema v33 (absent = both for backward compat).
+export type PhAccess = { badge_known: boolean; can_upload: boolean; can_view: boolean; can_plan?: boolean; is_admin: boolean; disciplines?: PhDiscipline[] };
 type AccessState =
   | { status: 'loading' } | { status: 'signed-out' } | { status: 'error'; message: string }
   | { status: 'ready'; access: PhAccess; name: string };
@@ -63,24 +67,69 @@ export const TABS = [
 ] as const;
 export type TabId = typeof TABS[number]['id'];
 
-export function Nav({ tab, onTab, name, access, children }: {
-  tab?: TabId | 'upload' | 'akses' | 'rencana' | 'mpp'; onTab?: (t: TabId) => void; name: string; access: PhAccess; children?: React.ReactNode;
+export function useDivision(access?: PhAccess): [PhDiscipline, (d: PhDiscipline) => void, PhDiscipline[]] {
+  const allowed: PhDiscipline[] = access?.disciplines?.length
+    ? PH_DISCIPLINE_LIST.filter(d => access.disciplines!.includes(d))
+    : PH_DISCIPLINE_LIST;
+  const fallback: PhDiscipline = allowed[0] ?? 'electrical_automation';
+  const [division, setDivisionState] = useState<PhDiscipline>(fallback);
+
+  useEffect(() => {
+    const picked = readStoredDiscipline();
+    setDivisionState(allowed.includes(picked) ? picked : fallback);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowed.join(',')]);
+
+  const setDivision = useCallback((next: PhDiscipline) => {
+    const safe = allowed.includes(next) ? next : fallback;
+    setDivisionState(safe);
+    writeStoredDiscipline(safe);
+    if (typeof window !== 'undefined') {
+      const p = new URLSearchParams(window.location.search);
+      if (safe === 'process') p.set('div', 'process'); else p.delete('div');
+      const qs = p.toString();
+      window.history.replaceState(null, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowed.join(','), fallback]);
+
+  return [division, setDivision, allowed];
+}
+
+export function Nav({ tab, onTab, name, access, division = 'electrical_automation', onDivision, children }: {
+  tab?: TabId | 'upload' | 'akses' | 'rencana' | 'mpp'; onTab?: (t: TabId) => void; name: string; access: PhAccess;
+  division?: PhDiscipline; onDivision?: (d: PhDiscipline) => void; children?: React.ReactNode;
 }) {
   const [theme, toggle] = useTheme();
+  const allowed: PhDiscipline[] = access.disciplines?.length
+    ? PH_DISCIPLINE_LIST.filter(d => access.disciplines!.includes(d))
+    : PH_DISCIPLINE_LIST;
+  const showSwitch = Boolean(onDivision && allowed.length > 1);
   return (
     <nav className="ph-nav" aria-label="Project Hours">
-      <a className="ph-logo" href="/proyek"><Image src="/logo/weaver-icon.svg" alt="" width={28} height={28} />Project Hours</a>
+      <a className="ph-logo" href={withDivisionParam('/proyek', division)}><Image src="/logo/weaver-icon.svg" alt="" width={28} height={28} />Project Hours</a>
+      {showSwitch && (
+        <div className="ph-div-switch" role="group" aria-label="Divisi">
+          {allowed.map(d => (
+            <button key={d} type="button" className={`ph-div-btn${division === d ? ' on' : ''}`}
+              aria-pressed={division === d} onClick={() => onDivision!(d)}>
+              {PH_DISCIPLINES[d].shortLabel}
+            </button>
+          ))}
+        </div>
+      )}
+      {!showSwitch && division === 'process' && <span className="ph-div-pill">Process</span>}
       <div className="ph-tabs">
         {access.can_view && TABS.map(t => (
           onTab
             ? <button key={t.id} className="ph-tab" aria-current={tab === t.id ? 'page' : undefined} onClick={() => onTab(t.id)}>{t.label}</button>
-            : <a key={t.id} className="ph-tab" href={`/proyek?tab=${t.id}`} style={{ textDecoration: 'none' }}>{t.label}</a>
+            : <a key={t.id} className="ph-tab" href={withDivisionParam(`/proyek?tab=${t.id}`, division)} style={{ textDecoration: 'none' }}>{t.label}</a>
         ))}
         {/* the views above, the planning below: Rencana (Gantt) and MS Project (the PM's file, both ways) */}
         {access.can_view && <span className="ph-tab-sep" aria-hidden="true" />}
-        {access.can_view && <a className="ph-tab" href="/proyek/rencana" aria-current={tab === 'rencana' ? 'page' : undefined} style={{ textDecoration: 'none' }}>Rencana</a>}
-        {access.can_view && <a className="ph-tab" href="/proyek/mpp" aria-current={tab === 'mpp' ? 'page' : undefined} style={{ textDecoration: 'none' }}>MS Project</a>}
-        {access.is_admin && <a className="ph-tab" href="/proyek/akses" aria-current={tab === 'akses' ? 'page' : undefined} style={{ textDecoration: 'none' }}>Akses</a>}
+        {access.can_view && <a className="ph-tab" href={withDivisionParam('/proyek/rencana', division)} aria-current={tab === 'rencana' ? 'page' : undefined} style={{ textDecoration: 'none' }}>Rencana</a>}
+        {access.can_view && <a className="ph-tab" href={withDivisionParam('/proyek/mpp', division)} aria-current={tab === 'mpp' ? 'page' : undefined} style={{ textDecoration: 'none' }}>MS Project</a>}
+        {access.is_admin && <a className="ph-tab" href={withDivisionParam('/proyek/akses', division)} aria-current={tab === 'akses' ? 'page' : undefined} style={{ textDecoration: 'none' }}>Akses</a>}
       </div>
       <div className="ph-nav-tools">
         {children}
@@ -88,7 +137,9 @@ export function Nav({ tab, onTab, name, access, children }: {
           {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
         </button>
         <span className="ph-avatar" title={name}>{initials(name)}</span>
-        {access.can_upload && tab !== 'upload' && <a className="ph-btn" href="/proyek/upload" title="Upload workbook Excel Project Hour Tracker"><Upload size={15} />Upload Excel</a>}
+        {access.can_upload && tab !== 'upload' && PH_DISCIPLINES[division].usesExcel && (
+          <a className="ph-btn" href="/proyek/upload" title="Upload workbook Excel Project Hour Tracker"><Upload size={15} />Upload Excel</a>
+        )}
         <button className="ph-iconbtn" onClick={() => supabase.auth.signOut()} aria-label="Keluar" title="Keluar"><LogOut size={15} /></button>
       </div>
     </nav>
