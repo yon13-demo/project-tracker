@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Clock, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Clock, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import type { Project } from '@/lib/worklog';
 import {
   DISCIPLINE_LABEL, ENGINEERING_DISCIPLINES, PROGRESS_STEPS, flattenTree, projectProgress, rollupProgress, sortTasks,
@@ -22,10 +22,12 @@ type Editing = {
 // Admin: one project's task list — add, edit, reorder, archive, set approved progress directly,
 // and optionally fill historical opening_hours to match allocated × progress.
 export function ProjectTasksPanel({
-  t, project, tasks, pendingByTask, loggedTaskIds, openingHoursEnabled = false,
-  onSave, onReorder, onDelete, onSetProgress, onSetOpeningHours, onFillOpeningHours, onClose,
+  t, project, tasks, pendingByTask, loggedTaskIds, adminOverrideByTask, openingHoursEnabled = false,
+  onSave, onReorder, onDelete, onSetProgress, onSetOpeningHours, onFillOpeningHours,
+  onResetTaskOverrides, onResetProjectOpeningHours, onResetProjectOverrides, onClose,
 }: {
   t: any; project: Project; tasks: ProjectTask[]; pendingByTask: Map<string, number>; loggedTaskIds: Set<string>;
+  adminOverrideByTask?: Map<string, number>;
   openingHoursEnabled?: boolean;
   onSave: (task: TaskDraft) => Promise<boolean>;
   onReorder: (rows: { id: string; sort_order: number }[]) => Promise<void>;
@@ -33,6 +35,9 @@ export function ProjectTasksPanel({
   onSetProgress: (task: ProjectTask, progress: number, fillHours?: boolean) => Promise<void>;
   onSetOpeningHours?: (task: ProjectTask, hours: number) => Promise<boolean>;
   onFillOpeningHours?: (projectId: string) => Promise<void>;
+  onResetTaskOverrides?: (task: ProjectTask, opts?: { progress?: boolean; hours?: boolean }) => Promise<void>;
+  onResetProjectOpeningHours?: (projectId: string, discipline?: Discipline) => Promise<void>;
+  onResetProjectOverrides?: (projectId: string, discipline?: Discipline) => Promise<void>;
   onClose: () => void;
 }) {
   const [showArchived, setShowArchived] = useState(false);
@@ -53,6 +58,10 @@ export function ProjectTasksPanel({
   const totalOpening = useMemo(
     () => own.filter(x => !x.archived_at).reduce((s, x) => s + (x.opening_hours ?? 0), 0),
     [own],
+  );
+  const adminOverrideCount = useMemo(
+    () => own.filter(x => !x.archived_at && ((adminOverrideByTask?.get(x.id) ?? 0) > 0 || (x.opening_hours ?? 0) > 0)).length,
+    [own, adminOverrideByTask],
   );
 
   const run = async (fn: () => Promise<unknown>) => { setBusy(true); try { await fn(); } finally { setBusy(false); } };
@@ -87,8 +96,9 @@ export function ProjectTasksPanel({
       doc_type: editing.doc_type.trim() || null, weight,
     };
     const existingTask = editing.id ? own.find(x => x.id === editing.id) : null;
+    const openingEditable = Boolean(existingTask && (!hasChildren(existingTask.id) || (existingTask.opening_hours ?? 0) > 0));
     const openingChanged = Boolean(
-      openingHoursEnabled && existingTask && onSetOpeningHours && !hasChildren(existingTask.id)
+      openingHoursEnabled && existingTask && onSetOpeningHours && openingEditable
       && Math.abs(opening - (existingTask.opening_hours ?? 0)) > 1e-6,
     );
     await run(async () => {
@@ -110,8 +120,10 @@ export function ProjectTasksPanel({
     void run(() => onReorder(siblings.map((s, n) => ({ id: s.id, sort_order: n }))));
   }
 
+  const editingTask = editing?.id ? own.find(x => x.id === editing.id) ?? null : null;
   const editingLeaf = Boolean(editing?.id && !hasChildren(editing.id));
-  const showOpeningField = Boolean(openingHoursEnabled && editingLeaf && onSetOpeningHours);
+  const showOpeningField = Boolean(openingHoursEnabled && editingTask && onSetOpeningHours && (editingLeaf || (editingTask.opening_hours ?? 0) > 0));
+  const editingHasAdminOverride = Boolean(editingTask && ((adminOverrideByTask?.get(editingTask.id) ?? 0) > 0 || (editingTask.opening_hours ?? 0) > 0));
 
   const form = editing && (
     <div className="task-form" role="group" aria-label={editing.id ? t.editTask : t.addTask}>
@@ -131,6 +143,17 @@ export function ProjectTasksPanel({
       </div>
       <datalist id="task-doc-types">{['DWG', 'PDF', 'Excel', 'Word', 'PPT'].map(d => <option key={d} value={d} />)}</datalist>
       <div className="task-form-actions">
+        {editingTask && editingHasAdminOverride && onResetTaskOverrides && (
+          <button type="button" className="btn-action danger" style={{ marginRight: 'auto' }} disabled={busy}
+            title={t.resetTaskHint}
+            onClick={() => {
+              if (confirm(t.resetTaskConfirm.replace('{name}', `${editingTask.wbs} ${editingTask.name}`))) {
+                void run(async () => { await onResetTaskOverrides(editingTask, { progress: true, hours: true }); setEditing(null); });
+              }
+            }}>
+            <RotateCcw size={13} /> {t.resetTaskBtn}
+          </button>
+        )}
         <button className="btn-secondary" onClick={() => setEditing(null)} disabled={busy}>{t.cancel}</button>
         <button className="btn-primary" onClick={() => void save()} disabled={busy || !editing.name.trim()}>{t.save}</button>
       </div>
@@ -162,32 +185,77 @@ export function ProjectTasksPanel({
               <small>{t.fillHoursHint}</small>
             </span>
           </label>
-          {onFillOpeningHours && progressedLeafCount > 0 && (
-            <button
-              type="button"
-              className="btn-secondary tasks-hours-backfill"
-              disabled={busy}
-              title={t.fillProjectHint}
-              onClick={() => {
-                if (confirm(t.fillProjectConfirm.replace('{project}', `${project.project_code} ${project.name}`).replace('{n}', String(progressedLeafCount)))) {
-                  void run(() => onFillOpeningHours(project.id));
-                }
-              }}
-            >
-              <Clock size={14} /> {t.fillProjectBtn} ({progressedLeafCount})
-            </button>
-          )}
+          <div className="tasks-hours-actions">
+            {onFillOpeningHours && progressedLeafCount > 0 && (
+              <button
+                type="button"
+                className="btn-secondary tasks-hours-backfill"
+                disabled={busy}
+                title={t.fillProjectHint}
+                onClick={() => {
+                  if (confirm(t.fillProjectConfirm.replace('{project}', `${project.project_code} ${project.name}`).replace('{n}', String(progressedLeafCount)))) {
+                    void run(() => onFillOpeningHours(project.id));
+                  }
+                }}
+              >
+                <Clock size={14} /> {t.fillProjectBtn} ({progressedLeafCount})
+              </button>
+            )}
+            {onResetProjectOpeningHours && totalOpening > 0 && (
+              <button
+                type="button"
+                className="btn-action danger tasks-hours-backfill"
+                disabled={busy}
+                title={t.clearOpeningHint}
+                onClick={() => {
+                  if (confirm(t.clearOpeningConfirm.replace('{project}', `${project.project_code} ${project.name}`).replace('{h}', fmtH(totalOpening)))) {
+                    void run(() => onResetProjectOpeningHours(project.id));
+                  }
+                }}
+              >
+                <Trash2 size={13} /> {t.clearOpeningBtn} ({fmtH(totalOpening)} j)
+              </button>
+            )}
+            {onResetProjectOverrides && adminOverrideCount > 0 && (
+              <button
+                type="button"
+                className="btn-action danger tasks-hours-backfill"
+                disabled={busy}
+                title={t.resetProjectHint}
+                onClick={() => {
+                  if (confirm(t.resetProjectConfirm.replace('{project}', `${project.project_code} ${project.name}`).replace('{n}', String(adminOverrideCount)))) {
+                    void run(() => onResetProjectOverrides(project.id));
+                  }
+                }}
+              >
+                <RotateCcw size={13} /> {t.resetProjectBtn} ({adminOverrideCount})
+              </button>
+            )}
+          </div>
         </div>
       )}
 
       {disciplines.map(d => {
         const dRows = rows.filter(r => r.task.discipline === d);
         const dProgress = summary.disciplines.find(x => x.discipline === d)?.progress;
+        const dOverrideCount = own.filter(x => x.discipline === d && !x.archived_at && ((adminOverrideByTask?.get(x.id) ?? 0) > 0 || (x.opening_hours ?? 0) > 0)).length;
         return (
           <div key={d} className="task-discipline">
             <div className="task-discipline-head">
               <h3>{DISCIPLINE_LABEL[d]} <span className="records-count">{dRows.length ? pct(dProgress) : t.noTasksYet}</span></h3>
-              <button className="btn-secondary" disabled={busy} onClick={() => startAdd(d, null)}><Plus size={14} /> {t.addDeliverable}</button>
+              <div className="task-discipline-actions">
+                {onResetProjectOverrides && dOverrideCount > 0 && (
+                  <button type="button" className="btn-action danger" disabled={busy} title={t.resetDiscHint}
+                    onClick={() => {
+                      if (confirm(t.resetDiscConfirm.replace('{disc}', DISCIPLINE_LABEL[d]).replace('{n}', String(dOverrideCount)))) {
+                        void run(() => onResetProjectOverrides(project.id, d));
+                      }
+                    }}>
+                    <RotateCcw size={13} /> {t.resetDiscBtn} ({dOverrideCount})
+                  </button>
+                )}
+                <button className="btn-secondary" disabled={busy} onClick={() => startAdd(d, null)}><Plus size={14} /> {t.addDeliverable}</button>
+              </div>
             </div>
             {editing && !editing.id && !editing.parent && editing.discipline === d && form}
             {dRows.length > 0 && (
@@ -196,6 +264,7 @@ export function ProjectTasksPanel({
                   const leaf = !hasChildren(task.id);
                   const pending = pendingByTask.get(task.id) ?? 0;
                   const opening = task.opening_hours ?? 0;
+                  const hasAdminProg = (adminOverrideByTask?.get(task.id) ?? 0) > 0;
                   return (
                     <li key={task.id} className={`task-row depth-${depth}${task.archived_at ? ' is-archived' : ''}`} style={{ '--depth': depth } as React.CSSProperties}>
                       {editing?.id === task.id ? form : (
@@ -205,9 +274,32 @@ export function ProjectTasksPanel({
                             {task.doc_type && <span className="task-doc">{task.doc_type}</span>}
                             {task.weight != null && <span className="task-weight" title={t.weight}>×{task.weight}</span>}
                             {opening > 0 && (
-                              <button type="button" className="task-opening" disabled={busy} title={t.openingHoursHint} onClick={() => startEdit(task)}>
-                                +{fmtH(opening)} j {t.openingHoursShort}
-                              </button>
+                              <span className="task-opening-wrap">
+                                <button type="button" className="task-opening" disabled={busy} title={t.openingHoursHint} onClick={() => startEdit(task)}>
+                                  +{fmtH(opening)} j {t.openingHoursShort}
+                                </button>
+                                {onSetOpeningHours && (
+                                  <button type="button" className="task-opening-clear" disabled={busy} title={t.clearOneOpeningTitle} aria-label={t.clearOneOpeningTitle}
+                                    onClick={() => void run(() => onSetOpeningHours(task, 0))}>
+                                    <X size={11} />
+                                  </button>
+                                )}
+                              </span>
+                            )}
+                            {hasAdminProg && (
+                              <span className="task-admin-wrap">
+                                <span className="task-admin-tag" title={t.adminProgHint}>{t.adminProgTag}</span>
+                                {onResetTaskOverrides && (
+                                  <button type="button" className="task-admin-reset" disabled={busy} title={t.resetTaskHint} aria-label={t.resetTaskHint}
+                                    onClick={() => {
+                                      if (confirm(t.resetTaskConfirm.replace('{name}', `${task.wbs} ${task.name}`))) {
+                                        void run(() => onResetTaskOverrides(task, { progress: true, hours: opening > 0 }));
+                                      }
+                                    }}>
+                                    <RotateCcw size={11} />
+                                  </button>
+                                )}
+                              </span>
                             )}
                             {pending > 0 && <span className="pending-tag">{pending} {t.pendingCount}</span>}
                           </span>

@@ -1282,11 +1282,13 @@ a.list-link:hover { color: var(--brand); text-decoration: underline; text-underl
 .tasks-hours-check span { display: grid; gap: 2px; }
 .tasks-hours-check strong { font-weight: 600; }
 .tasks-hours-check small { font-size: 11.5px; color: var(--muted); }
+.tasks-hours-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tasks-hours-backfill { white-space: nowrap; }
 .toggle-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .task-discipline { margin-top: 14px; }
 .task-discipline-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .task-discipline-head h3 { margin: 0; font-size: 14px; }
+.task-discipline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .task-tree { margin: 0; padding: 0; list-style: none; }
 .task-row { border-bottom: 1px solid var(--line2); }
 .task-row-line { display: grid; grid-template-columns: 52px minmax(0, 1fr) 150px 206px; align-items: center; gap: 8px; padding: 6px 0 6px calc(var(--depth, 0) * 18px); }
@@ -1295,8 +1297,16 @@ a.list-link:hover { color: var(--brand); text-decoration: underline; text-underl
 .task-wbs { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12.5px; }
 .task-name { min-width: 0; overflow-wrap: anywhere; font-size: 13.5px; }
 .task-doc, .task-weight { margin-left: 6px; padding: 0 6px; border-radius: 4px; background: var(--line2); color: var(--muted); font-size: 11px; font-weight: 500; }
-.task-opening { margin-left: 6px; padding: 1px 6px; border: 1px solid var(--brand-border); border-radius: 4px; background: var(--brand-soft); color: var(--brand); font: inherit; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; vertical-align: middle; }
-.task-opening:hover { filter: brightness(0.95); }
+.task-opening-wrap, .task-admin-wrap { display: inline-flex; align-items: center; margin-left: 6px; vertical-align: middle; border-radius: 4px; overflow: hidden; }
+.task-opening-wrap { border: 1px solid var(--brand-border); background: var(--brand-soft); }
+.task-opening { padding: 1px 6px; border: 0; background: transparent; color: var(--brand); font: inherit; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.task-opening:hover { filter: brightness(0.92); }
+.task-opening-clear { display: inline-flex; align-items: center; justify-content: center; padding: 1px 4px; border: 0; border-left: 1px solid var(--brand-border); background: transparent; color: var(--brand); cursor: pointer; }
+.task-opening-clear:hover { background: var(--danger-soft); color: var(--danger); }
+.task-admin-wrap { border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: var(--warn-soft); }
+.task-admin-tag { padding: 1px 6px; color: var(--warn); font-size: 11px; font-weight: 600; }
+.task-admin-reset { display: inline-flex; align-items: center; justify-content: center; padding: 1px 4px; border: 0; border-left: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); background: transparent; color: var(--warn); cursor: pointer; }
+.task-admin-reset:hover { background: var(--danger-soft); color: var(--danger); }
 .task-name .pending-tag { margin-left: 6px; }
 .task-progress-select { width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); color: var(--ink); font: inherit; font-size: 12.5px; }
 .task-bar { position: relative; display: block; height: 20px; border-radius: 4px; background: var(--line2); overflow: hidden; }
