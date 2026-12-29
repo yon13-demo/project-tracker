@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, RefreshCw } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { clockTime, formatHours, hoursGap, isClockOpen, leaveLabel, type AttendanceDay, type LeaveType } from '@/lib/attendance';
+import { clockTime, formatHours, hoursGap, isClockOpen, leaveLabel, type AttendanceDay, type AttendanceProject, type LeaveType } from '@/lib/attendance';
 
 export type AttendanceState = { status: 'loading' } | { status: 'error' } | { status: 'ok'; day: AttendanceDay };
 
@@ -50,8 +50,12 @@ export function clockedHours(state: AttendanceState): number | null {
 
 // What the attendance system says about the selected date, next to what is logged in Weave.
 // Read-only reference: it never changes entries by itself; "Mark as leave" only switches the form.
-export function AttendanceBar({ t, state, loggedHours, isLeaveMode, onMarkLeave, onRefresh, refreshing }: {
-  t: any; state: AttendanceState; loggedHours: number; isLeaveMode: boolean; onMarkLeave: (type: LeaveType) => void; onRefresh: () => void; refreshing: boolean;
+export function AttendanceBar({ t, state, loggedHours, isLeaveMode, onMarkLeave, onUseProject, projectAlreadyUsed, onRefresh, refreshing }: {
+  t: any; state: AttendanceState; loggedHours: number; isLeaveMode: boolean;
+  onMarkLeave: (type: LeaveType) => void;
+  onUseProject?: (p: AttendanceProject) => void;
+  projectAlreadyUsed?: boolean;
+  onRefresh: () => void; refreshing: boolean;
 }) {
   const refresh = <button type="button" className={`attendance-refresh${refreshing ? ' spin' : ''}`} onClick={onRefresh} disabled={refreshing} title={t.attRefresh} aria-label={t.attRefresh}><RefreshCw size={13} /></button>;
   if (state.status === 'loading') return <div className="attendance-bar muted"><Clock size={14} /> {t.attLoading}</div>;
@@ -69,7 +73,27 @@ export function AttendanceBar({ t, state, loggedHours, isLeaveMode, onMarkLeave,
     );
   }
 
-  if (day.hours == null) return <div className="attendance-bar muted"><Clock size={14} /> {t.attNoClock}{refresh}</div>;
+  const projectRow = day.project ? (
+    <span className="attendance-project">
+      <span><strong>{t.attProject}:</strong> {day.project.code ? `${day.project.code} ` : ''}{day.project.name}</span>
+      {!isLeaveMode && onUseProject && !projectAlreadyUsed && (
+        <button type="button" className="btn-secondary attendance-action" onClick={() => onUseProject(day.project!)}>
+          {t.attUseProject}
+        </button>
+      )}
+    </span>
+  ) : null;
+
+  if (day.hours == null) {
+    return (
+      <div className="attendance-bar muted">
+        <Clock size={14} />
+        <span>{t.attNoClock}</span>
+        {refresh}
+        {projectRow}
+      </div>
+    );
+  }
 
   // Clocked in, never out: no final hours yet, so nothing to compare against.
   if (isClockOpen(day)) {
@@ -78,6 +102,7 @@ export function AttendanceBar({ t, state, loggedHours, isLeaveMode, onMarkLeave,
         <Clock size={14} />
         <span><strong>{t.attendance}:</strong> {t.attClockIn} {clockTime(day.firstIn, day.tz)} · {t.attNoClockOut}</span>
         {refresh}
+        {projectRow}
       </div>
     );
   }
@@ -100,6 +125,7 @@ export function AttendanceBar({ t, state, loggedHours, isLeaveMode, onMarkLeave,
             : gap < 0 ? <>{formatHours(-gap)} {t.hoursUnit} {t.attOver}</> : t.attMatch}
         </span>
       )}
+      {projectRow}
     </div>
   );
 }

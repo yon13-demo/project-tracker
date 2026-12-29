@@ -13,6 +13,8 @@
 --      It returns the access code ONCE. Give it to whoever sets Weave's Vercel variables (ATTENDANCE_ACCESS_CODE).
 --      Running it again creates a new code and the old one stops working immediately (use it if the code leaks).
 --   2. To switch Weave off completely:  drop function public.weave_attendance_day(text, date, text);
+--   3. Project sync & check-in project handoff: run supabase/attendance/weave-projects-sync.sql
+--      after this file (it extends weave_attendance_day with `project` and adds weave_sync_projects).
 
 create schema if not exists weave_private;
 revoke all on schema weave_private from public, anon, authenticated;

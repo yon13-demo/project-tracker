@@ -37,3 +37,23 @@ export async function getHolidays(from: string, to: string): Promise<Holiday[]> 
   if (error) throw new Error(error.message);
   return fromHolidaysReply(data);
 }
+
+export type ProjectSyncItem = {
+  id: string;
+  code: string;
+  name: string;
+  company: string;
+  active: boolean;
+};
+
+// Sync top-level Weave projects into Absensi public.projects via narrow SECURITY DEFINER RPC.
+// Throws when the attendance side has no weave_sync_projects yet.
+export async function syncProjectsToAttendance(items: ProjectSyncItem[], full: boolean): Promise<unknown> {
+  const { data, error } = await attendanceClient().rpc('weave_sync_projects', {
+    p_projects: items,
+    p_full: full,
+    p_code: process.env.ATTENDANCE_ACCESS_CODE!,
+  });
+  if (error) throw new Error(error.message);
+  return data;
+}

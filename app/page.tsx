@@ -21,7 +21,7 @@ import { ClampedText } from '@/components/ClampedText';
 import { ScreenshotStrip } from '@/components/ScreenshotStrip';
 import { AttendanceBar, clockedHours, useAttendance } from '@/components/AttendanceBar';
 import { AllocationBar, entryColor } from '@/components/AllocationBar';
-import { leaveLabel } from '@/lib/attendance';
+import { leaveLabel, matchAttendanceProject, type AttendanceProject } from '@/lib/attendance';
 import { RecordsTable } from '@/components/RecordsTable';
 import { EmployeeList, ManualProjectList, ProjectList } from '@/components/AdminLists';
 import { manualProjectGroups } from '@/lib/manualMerge';
@@ -135,6 +135,7 @@ const text = {
     attendance: 'Absensi', attLoading: 'Memuat absensi…', attUnavailable: 'Absensi tidak tersedia saat ini.', attNotLinked: 'Email ini belum terhubung ke absensi.',
     attNoClock: 'Tidak ada absen di tanggal ini.', attClockIn: 'masuk', attRefresh: 'Muat ulang absensi', attNoClockOut: 'belum ada absen pulang', yesterday: 'Kemarin', fillPrevDay: 'Isi {day} — belum dilaporkan', attOnThisDay: 'di tanggal ini', markAsLeave: 'Tandai cuti', attOvertime: 'lembur', hoursUnit: 'jam',
     attLogged: 'Tercatat', attRemaining: 'belum dialokasikan', attOver: 'lebih dari absensi', attMatch: 'sesuai absensi',
+    attProject: 'Proyek absen', attUseProject: 'Pakai proyek ini',
     allocTitle: 'Bagi jam absensi', allocTitleNoAtt: 'Bagi jam kerja', allocPick: 'Pilih proyek', allocFree: 'belum dialokasikan', allocBreakNote: 'boleh dibiarkan untuk istirahat', allocFill: 'Isi sisa', allocFillInto: 'Isi sisa ke pekerjaan', allocDragToAdd: 'Tarik untuk menambah pekerjaan',
     reviewLeaveNotice: 'Tanggal ini tercatat sebagai cuti. Mengirim akan mengganti cuti dengan jam kerja ini.',
   },
@@ -220,6 +221,7 @@ const text = {
     attendance: 'Attendance', attLoading: 'Loading attendance…', attUnavailable: 'Attendance is unavailable right now.', attNotLinked: 'This email is not linked to attendance.',
     attNoClock: 'No clocking on this date.', attClockIn: 'in', attRefresh: 'Reload attendance', attNoClockOut: 'no clock-out yet', yesterday: 'Yesterday', fillPrevDay: 'Fill {day} — not reported yet', attOnThisDay: 'on this date', markAsLeave: 'Mark as leave', attOvertime: 'overtime', hoursUnit: 'h',
     attLogged: 'Logged', attRemaining: 'not assigned yet', attOver: 'more than attendance', attMatch: 'matches attendance',
+    attProject: 'Clock-in project', attUseProject: 'Use project',
     allocTitle: 'Split attendance hours', allocTitleNoAtt: 'Split work hours', allocPick: 'Pick project', allocFree: 'not allocated', allocBreakNote: 'fine to leave for a break', allocFill: 'Fill remaining', allocFillInto: 'Fill remaining into entry', allocDragToAdd: 'Drag to add an entry',
     reviewLeaveNotice: 'This date is marked as leave. Sending will replace the leave with these work hours.',
   }
@@ -514,6 +516,22 @@ export default function Home() {
     if (error) showAlert(error.message);
   }
 
+  function syncProjectsBestEffort(projectId?: string) {
+    void (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) return;
+        await fetch('/api/admin/sync-projects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify(projectId ? { projectId } : {}),
+        });
+      } catch {
+        // Best-effort mirror into Absensi; never interrupts Weave admin flow.
+      }
+    })();
+  }
+
   async function createProjectFn(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!profile) return;
@@ -527,6 +545,7 @@ export default function Home() {
     if (error || !data) return showAlert(error?.message || 'Error');
     const target = String(f.get('user_id') || '');
     await supabase.from('project_assignments').insert({ project_id: data.id, assigned_to: target || null });
+    syncProjectsBestEffort(data.id);
     setCreateOpen(false); load();
   }
 
@@ -540,7 +559,7 @@ export default function Home() {
       name: f.get('name'), project_code: f.get('code'), company: f.get('company'), description: f.get('description'),
       ...(hasParentProjectCol ? { parent_project_id: parentId } : {}),
     }).eq('id', editProject.id);
-    if (error) showAlert(error.message); else { setEditProject(null); load(); }
+    if (error) showAlert(error.message); else { syncProjectsBestEffort(editProject.id); setEditProject(null); load(); }
   }
 
   async function toggleProjectActive(project: Project) {
@@ -550,7 +569,7 @@ export default function Home() {
       is_active: newActive,
       inactive_from: newActive ? null : todayStr()
     }).eq('id', project.id);
-    if (error) showAlert(error.message); else load();
+    if (error) showAlert(error.message); else { syncProjectsBestEffort(project.id); load(); }
   }
 
   async function mergeManualProject(name: string, projectId: string) {
@@ -571,7 +590,7 @@ export default function Home() {
     if (!confirm(`${t.delete} ${project.name}?`)) return;
     showStatus(lang === 'id' ? 'Menghapus proyek…' : 'Deleting project…');
     const { error } = await supabase.from('projects').delete().eq('id', project.id);
-    if (error) showAlert(error.message); else load();
+    if (error) showAlert(error.message); else { syncProjectsBestEffort(); load(); }
   }
 
   async function adminUser(e: React.FormEvent<HTMLFormElement>) {
@@ -1152,6 +1171,54 @@ function UserView({ t, lang, profile, projects, workLogs, logsLoaded, hasV4Schem
     document.querySelector<HTMLInputElement>(`[data-entry-id="${addedEntryId}"] .combobox input`)?.focus({ preventScroll: true });
   }, [addedEntryId]);
 
+  // Auto-preselect the day's Absensi check-in project on the first entry ONLY when the date has
+  // no saved logs and the single draft row is completely untouched.
+  useEffect(() => {
+    if (!formOpen || logsByDate[selectedDate] || isLeaveMode) return;
+    if (!attendanceDay || attendanceDay.date !== selectedDate || !attendanceDay.project) return;
+    const matched = matchAttendanceProject(projects, attendanceDay.project);
+    if (!matched) return;
+    setDateEntries(prev => {
+      if (prev.length !== 1) return prev;
+      const e = prev[0];
+      const untouched = e.category === 'project' && !e.project_id && !e.query && !e.custom_name && !e.hours && !e.description;
+      if (!untouched) return prev;
+      return [{ ...e, project_id: matched.id, query: `${matched.name} — ${matched.project_code}` }];
+    });
+  }, [formOpen, selectedDate, attendanceDay, isLeaveMode, logsByDate, projects]);
+
+  const attMatchedProject = useMemo(
+    () => (attendanceDay?.project ? matchAttendanceProject(projects, attendanceDay.project) : null),
+    [projects, attendanceDay],
+  );
+  const attProjectAlreadyUsed = useMemo(() => {
+    const attProj = attendanceDay?.project;
+    if (!attProj) return false;
+    if (attMatchedProject) {
+      return dateEntries.some(e => e.category === 'project' && e.project_id === attMatchedProject.id);
+    }
+    const norm = attProj.name.trim().toLowerCase();
+    return dateEntries.some(
+      e => e.category === 'project' && !e.project_id && e.custom_name.trim().toLowerCase() === norm,
+    );
+  }, [attendanceDay, attMatchedProject, dateEntries]);
+
+  function applyAttendanceProject(attProj: AttendanceProject) {
+    const matched = matchAttendanceProject(projects, attProj);
+    const patch: Partial<EntryDraft> = matched
+      ? { category: 'project', project_id: matched.id, custom_name: '', custom_code: '', query: `${matched.name} — ${matched.project_code}` }
+      : { category: 'project', project_id: '', custom_name: attProj.name, custom_code: attProj.code || '', query: attProj.name };
+    setDateEntries(prev => {
+      const blankIdx = prev.findIndex(
+        e => e.category === 'project' && !e.project_id && !e.query && !e.custom_name && !e.hours && !e.description,
+      );
+      if (blankIdx >= 0) {
+        return prev.map((e, i) => (i === blankIdx ? { ...e, ...patch } : e));
+      }
+      return [...prev, { ...newEntryDraft(), ...patch }];
+    });
+  }
+
   async function handleDeleteDate(date: string) {
     if (!confirm(`${t.delete} ${formatCardDate(date, lang)}?`)) return;
     setSaving(true);
@@ -1293,7 +1360,9 @@ function UserView({ t, lang, profile, projects, workLogs, logsLoaded, hasV4Schem
 
             <AttendanceBar t={t} state={attendanceState} isLeaveMode={isLeaveMode} onRefresh={reloadAttendance} refreshing={attendanceRefreshing}
               loggedHours={dateEntries.reduce((sum, e) => sum + (Number(e.hours) > 0 ? Number(e.hours) : 0), 0)}
-              onMarkLeave={type => { setIsLeaveMode(true); setLeaveNote(leaveLabel(type)); }} />
+              onMarkLeave={type => { setIsLeaveMode(true); setLeaveNote(leaveLabel(type)); }}
+              onUseProject={applyAttendanceProject}
+              projectAlreadyUsed={attProjectAlreadyUsed} />
 
             {!isLeaveMode && (
               <AllocationBar t={t} entries={dateEntries} projects={projects}
