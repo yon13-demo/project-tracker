@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
-import { attendanceConfigured, getAttendanceDay, getHolidays } from '@/lib/attendanceServer';
+import { attendanceConfigured, getAttendanceDay, getHolidays, syncProjectsToAttendance, type ProjectSyncItem } from '@/lib/attendanceServer';
 import { holidaySyncRange, staleHolidayDays } from '@/lib/holidays';
 import { badgeUpdates, divisionUpdates, jakartaToday, mapLimit, syncDates, toAttendanceRow, type AttendanceRow } from '@/lib/attendanceSync';
 
@@ -86,11 +86,12 @@ export async function GET(request: NextRequest) {
     await db.from('admin_settings').upsert({ key: 'attendance_synced_at', value: syncedAt, updated_at: syncedAt }, { onConflict: 'key' });
   }
   const holidays = await syncHolidays(db, today);
+  const projects = await syncProjects(db);
 
   const cutoff = new Date(Date.parse(`${today}T00:00:00Z`) - KEEP_DAYS * 86_400_000).toISOString().slice(0, 10);
   await db.from('attendance_days').delete().lt('work_date', cutoff);
 
-  return NextResponse.json({ ok: failed === 0, people: emails.size, dates: dates.length, rows: rows.length, badges: badges.size, failed, holidays, synced_at: syncedAt });
+  return NextResponse.json({ ok: failed === 0, people: emails.size, dates: dates.length, rows: rows.length, badges: badges.size, failed, holidays, projects, synced_at: syncedAt });
 }
 
 // Public holidays (last year → next year) into Weave's `holidays`, removing days the attendance system dropped.
@@ -111,5 +112,30 @@ async function syncHolidays(db: SupabaseClient, today: string): Promise<number |
     return fresh.length;
   } catch (e) {
     return e instanceof Error ? e.message : 'holidays failed';
+  }
+}
+
+// Push top-level projects (parent_project_id IS NULL) into Absensi's public.projects.
+// Never fails the sync: before weave_sync_projects exists this just reports the reason.
+async function syncProjects(db: SupabaseClient): Promise<unknown> {
+  try {
+    let { data, error } = await db
+      .from('projects')
+      .select('id, project_code, name, company, is_active')
+      .is('parent_project_id', null);
+    if (error?.code === '42703') {
+      ({ data, error } = await db.from('projects').select('id, project_code, name, company, is_active'));
+    }
+    if (error) return error.message;
+    const items: ProjectSyncItem[] = (data ?? []).map(p => ({
+      id: String(p.id),
+      code: String(p.project_code ?? ''),
+      name: String(p.name ?? ''),
+      company: String(p.company ?? ''),
+      active: p.is_active !== false,
+    }));
+    return await syncProjectsToAttendance(items, true);
+  } catch (e) {
+    return e instanceof Error ? e.message : 'projects sync failed';
   }
 }
